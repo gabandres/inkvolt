@@ -35,6 +35,13 @@ the Mac machines and where the keys are backed up: `mac/docs/NEW-MAC.md`; what t
     its own copier, a USB device with no driver, a link-local IPv6 printer, the Share sheet; an older Inkvolt PDF for Mac
     finding 1.14.0 in its feed (en, es); Microsoft Office as PDF for Mac's converter (off until checked). Known red on
     the Mac only: HalvesJoin's huge page (timing; CI skips it).
+  - **This PC's printers (the owner's, not the apps'):** after the Windows updates the IPP class driver queues fail in
+    PrintTicket (what started this; Inkvolt Print now routes around a broken queue, Inkvolt PDF offers the hand-over).
+    The spooler restart didn't help; the M234dw's queue was removed to re-add it, and `Add-Printer` refused every form
+    (`ipp://…:631/ipp/print`, `ipp://…/ipp/print`, WSD `http://…:3911/`: "WSD or IPP print device was not found",
+    though port 631 answers). **It has no Windows queue now:** re-add it in Settings › Bluetooth & devices › Printers &
+    scanners › Add device. Inkvolt Print prints to it directly meanwhile. The color M277 queue (IPv6 link-local only)
+    was left as it was, still failing.
 
 - **Windows hotfix: printing through a queue whose driver Windows can't load (2026-11-27, 09a33387).** After that night's
   Windows updates (this PC: Windows 11 on Arm, Insider Dev 26340), every Microsoft IPP Class Driver queue here failed with
