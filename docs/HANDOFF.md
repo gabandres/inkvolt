@@ -39,9 +39,11 @@ the Mac machines and where the keys are backed up: `mac/docs/NEW-MAC.md`; what t
     PrintTicket (what started this; Inkvolt Print now routes around a broken queue, Inkvolt PDF offers the hand-over).
     The spooler restart didn't help; the M234dw's queue was removed to re-add it, and `Add-Printer` refused every form
     (`ipp://…:631/ipp/print`, `ipp://…/ipp/print`, WSD `http://…:3911/`: "WSD or IPP print device was not found",
-    though port 631 answers). **It has no Windows queue now:** re-add it in Settings › Bluetooth & devices › Printers &
-    scanners › Add device. Inkvolt Print prints to it directly meanwhile. The color M277 queue (IPv6 link-local only)
-    was left as it was, still failing.
+    though port 631 answers); Settings › Add device failed silently too. Cause in the PrintService log (event 232): the
+    Microsoft IPP and PWG Raster class drivers in the driver store are older than the installed ones. **Fixed
+    2026-11-28 18:53:** re-added as "HP LaserJet MFP M234dw" with HP's own "HP LaserJet Mono PCLmS Class Driver" (ARM64,
+    already on the PC) on a TCP/IP port `IP_192.168.50.132` (9100); PrintTicket works. The color M277 queue (IPv6
+    link-local only, Microsoft IPP Class Driver) was left as it was, still failing.
 
 - **Windows hotfix: printing through a queue whose driver Windows can't load (2026-11-27, 09a33387).** After that night's
   Windows updates (this PC: Windows 11 on Arm, Insider Dev 26340), every Microsoft IPP Class Driver queue here failed with
