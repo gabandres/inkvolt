@@ -23,8 +23,7 @@ the Mac machines and where the keys are backed up: `mac/docs/NEW-MAC.md`; what t
   gap (it showed the removed word's width), Mac and Windows.
   - **Released 2026-11-28:** Windows Inkvolt PDF 1.20.0 and Inkvolt Print 1.11.0 (Published 05:34/05:23), Inkvolt PDF
     1.20.1 (the redaction fix; Published 07:26, GitHub release marked, website 56e1d9e); Inkvolt PDF for Mac 1.14.0 live (pdf-mac-v1.14.0, appcast 5afed9ae,
-    Homebrew cask 68922f7, website 7de21a5); Inkvolt Print for Mac 1.5.0 build 10 WAITING_FOR_REVIEW (released by
-    itself on approval; then tag `print-mac-v1.5.0` on 27b67d2c and the website's softwareVersion 1.4.0 → 1.5.0).
+    Homebrew cask 68922f7, website 7de21a5); Inkvolt Print for Mac 1.5.0 build 10 on sale 2026-11-29, tagged, website updated.
   - **The build Mac's `gh` isn't signed in:** `release.sh --publish` failed at its GitHub step (exit 102); the release and
     the appcast were made from the PC (the appcast's PUT through `gh api --input <json>`: on Windows the base64 body is too
     long for an argument). Sign `gh` in there before the next PDF for Mac release. The release clone's MuPDF is
