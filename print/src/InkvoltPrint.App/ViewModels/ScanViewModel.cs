@@ -828,7 +828,8 @@ public sealed partial class ScanViewModel : ObservableObject
             {
                 await foreach (var jpeg in client.ScanAsync(request, _scanCts!.Token))
                 {
-                    var page = new ScanPageViewModel(jpeg, dpi, job.Ocr, job.OcrLanguage) { OneBit = job.OneBit };
+                    // Its thumbnail decoded on a worker: 20-110 ms a page on the UI thread, which held up the review as a feeder's pages came.
+                    var page = await Task.Run(() => new ScanPageViewModel(jpeg, dpi, job.Ocr, job.OcrLanguage) { OneBit = job.OneBit });
                     page.PropertyChanged += PageChanged;
                     Pages.Add(page);
                     added.Add(page);
@@ -2366,6 +2367,26 @@ public sealed partial class ScanPageViewModel : ObservableObject
 {
     private const int ThumbnailWidth = 480;
 
+    /// <summary>
+    /// The pages' checks and OCR run a few at a time: each decodes the whole page (a 300 dpi letter page is 25-35 MB of pixels), and a
+    /// feeder's pages all at once held hundreds of MB at their peak, which the process kept, and slowed the window on a PC with few cores.
+    /// </summary>
+    private static readonly SemaphoreSlim PageWork = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
+
+    /// <summary>One of the pages' heavy steps, on a worker, when <see cref="PageWork"/> has room.</summary>
+    private static async Task<T> PageWorkAsync<T>(Func<Task<T>> work)
+    {
+        await PageWork.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            return await Task.Run(work).ConfigureAwait(false);
+        }
+        finally
+        {
+            PageWork.Release();
+        }
+    }
+
     private readonly bool _ocr;
     private (PageEdits Edits, Task<byte[]> Jpeg)? _jpeg;
     private (PageEdits Edits, Task<IReadOnlyList<OcrWord>?> Words)? _words;
@@ -2655,7 +2676,7 @@ public sealed partial class ScanPageViewModel : ObservableObject
         {
             if (skipBlank || straighten || split != SplitAt.None || findPhotos || cleanup != PageFilters.None || upright)
             {
-                var (blank, angle, turns, separator, looksBlank, photos, searched, crop) = await Task.Run(() =>
+                var (blank, angle, turns, separator, looksBlank, photos, searched, crop) = await PageWorkAsync(() =>
                 {
                     var image = ScanImaging.Analysis(Original);
                     var ppi = image.Width * (double)Dpi / _size.Width;
@@ -2668,7 +2689,7 @@ public sealed partial class ScanPageViewModel : ObservableObject
                     var (angle, turns) = PageUpright.Orient(image, ppi, straighten, upright, mayStraighten, hasText: page);
                     var searched = cleanup.HasFlag(PageFilters.CropToPaper) && page;
                     var crop = searched ? PaperEdge.Find(image, ppi, angle) : null;
-                    return (isBlank, angle, turns, separator, looksBlank, photos, searched, crop);
+                    return Task.FromResult((isBlank, angle, turns, separator, looksBlank, photos, searched, crop));
                 });
                 LooksBlank = looksBlank;
                 Separator = separator;
@@ -2716,7 +2737,7 @@ public sealed partial class ScanPageViewModel : ObservableObject
         try
         {
             var bytes = await jpeg;
-            return await Task.Run(() => WindowsOcr.RecognizeAsync(bytes, dpi, default, language));
+            return await PageWorkAsync(() => WindowsOcr.RecognizeAsync(bytes, dpi, default, language));
         }
         catch (OperationCanceledException)
         {

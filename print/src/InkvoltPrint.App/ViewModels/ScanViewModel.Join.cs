@@ -219,8 +219,8 @@ public sealed partial class ScanViewModel
             }
             var (first, second) = (j.First, j.Second);
             // The joined page takes the first half's place in the files (a batch's file starting at it still does) and is kept: joining is a choice.
-            var page = new ScanPageViewModel(jpeg, first.Dpi, first.Ocr || second.Ocr, first.OcrLanguage)
-                { OneBit = first.OneBit && second.OneBit, StartsFile = first.StartsFile };
+            var page = await Task.Run(() => new ScanPageViewModel(jpeg, first.Dpi, first.Ocr || second.Ocr, first.OcrLanguage)
+                { OneBit = first.OneBit && second.OneBit, StartsFile = first.StartsFile }); // its thumbnail decoded on a worker
             var (a, b) = (first.Number, second.Number);
             History.Record(string.Format(Strings.Scan_UndoJoin, a, b), () =>
             {
