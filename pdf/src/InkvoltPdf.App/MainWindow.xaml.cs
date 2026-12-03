@@ -151,8 +151,11 @@ public partial class MainWindow : Window
         };
         StartPage.ScrollChanged += (_, _) => QueueVisiblePreviews();
         RefreshRecent();
-        _ = ShowInkvoltPrintMenuAsync();
-        _ = ShowConvertMenuAsync();
+        AfterFirstFrame(() =>
+        {
+            _ = ShowInkvoltPrintMenuAsync();
+            _ = ShowConvertMenuAsync();
+        });
 
         TabArea.SizeChanged += (_, _) => LayoutTabs();
         // How long each command stays on the bar comes from the bar's table (CommandBarLayout), by the button's Tag.
@@ -255,6 +258,23 @@ public partial class MainWindow : Window
             if (e.OriginalSource == Palette) ClosePalette();
         };
         UpdateUi();
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> once the window has drawn its first frame and the dispatcher has nothing more urgent
+    /// (ContextIdle): start-up work the window and a document's first page needn't wait for. Not run if the window closes first.
+    /// </summary>
+    internal void AfterFirstFrame(Action work)
+    {
+        void Run(object? sender, EventArgs e)
+        {
+            ContentRendered -= Run;
+            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
+            {
+                if (!_closed) work();
+            });
+        }
+        ContentRendered += Run;
     }
 
     public DocumentTab? ActiveTab => (TabStrip.SelectedItem as TabModel)?.Tab;

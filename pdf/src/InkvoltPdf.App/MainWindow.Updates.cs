@@ -31,6 +31,8 @@ public partial class MainWindow
         try
         {
             await Task.Delay(UpdateCheck.StartupDelay);
+            // Not in the middle of other work (a document still opening, a search): when the app is idle.
+            await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             if (_closed) return;
             await CheckForUpdatesAsync(UpdateCheckTrigger.Startup);
         }
