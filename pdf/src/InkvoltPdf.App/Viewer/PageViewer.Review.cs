@@ -63,6 +63,7 @@ public sealed partial class PageViewer
             added = true;
         }
         if (!added) return;
+        _redactionsByPage = null;
         _surface.InvalidateVisual();
         RedactionsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -71,6 +72,7 @@ public sealed partial class PageViewer
     {
         if (_redactions.Count == 0) return;
         _redactions.Clear();
+        _redactionsByPage = null;
         _surface.InvalidateVisual();
         RedactionsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -183,12 +185,14 @@ public sealed partial class PageViewer
         return null;
     }
 
+    private ILookup<int, RedactMark>? _redactionsByPage; // _redactions by page, made again after each change (null)
+
     private void PaintReview(DrawingContext dc, int page)
     {
-        foreach (var m in _redactions)
-            if (m.PageIndex == page) dc.DrawRectangle(RedactFill, RedactPen, ToSurfaceRect(page, m.Rect));
-        if (_markPage == page)
-            dc.DrawRectangle(RedactFill, RedactDragPen, ToSurfaceRect(page, RectD.FromEdges(_markStartPt.X, _markStartPt.Y, _markEndPt.X, _markEndPt.Y)));
+        if (_redactions.Count > 0)
+            foreach (var m in (_redactionsByPage ??= _redactions.ToLookup(m => m.PageIndex))[page])
+                dc.DrawRectangle(RedactFill, RedactPen, ToSurfaceRect(page, m.Rect));
+        // The redaction box being drawn is on the selection layer (PaintMarks).
         if (_flash is { } f && f.Page == page && _flashOn)
         {
             var r = ToSurfaceRect(page, f.Rect);
@@ -229,6 +233,7 @@ public sealed partial class PageViewer
             var index = _redactions.FindLastIndex(m => m.PageIndex == page && m.Rect.Contains(at.X, at.Y));
             if (index < 0) return;
             _redactions.RemoveAt(index);
+            _redactionsByPage = null;
             _surface.InvalidateVisual();
             RedactionsChanged?.Invoke(this, EventArgs.Empty);
             return;
@@ -271,6 +276,7 @@ public sealed partial class PageViewer
         ResetDrawing();
         if (_redactions.Count == 0) return;
         _redactions.Clear();
+        _redactionsByPage = null;
         RedactionsChanged?.Invoke(this, EventArgs.Empty);
     }
 }

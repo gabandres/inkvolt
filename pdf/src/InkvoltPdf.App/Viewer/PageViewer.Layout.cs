@@ -227,6 +227,15 @@ public sealed partial class PageViewer
 
     private static readonly Brush GuideBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x00, 0xA8, 0xE8)));
     private static readonly Brush SnapBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xE0, 0x30, 0xC0)));
+    private static readonly Pen GridPen = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0x38, 0x40, 0x80, 0xC0))), 1));
+    private static readonly Pen GuidePen = Frozen(new Pen(GuideBrush, 1));
+    private static readonly Pen SnapPen = Frozen(new Pen(SnapBrush, 1) { DashStyle = DashStyles.Dash });
+    // High contrast: pens of the system's brushes, made once for each (the brushes change with the system's colors).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Brush, Pen> SystemPens = [];
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Brush, Pen> SystemDashPens = [];
+
+    private static Pen SystemPen(Brush brush, bool dashed = false) =>
+        (dashed ? SystemDashPens : SystemPens).GetValue(brush, b => Frozen(new Pen(b, 1) { DashStyle = dashed ? DashStyles.Dash : DashStyles.Solid }));
 
     /// <summary>A page's grid, guides and what a press snapped to.</summary>
     private void PaintLayout(DrawingContext dc, int page)
@@ -239,20 +248,20 @@ public sealed partial class PageViewer
             // Not drawn when its lines would be closer than 4 DIPs.
             if (GridStep * _zoom * PtToDip >= 4)
             {
-                var pen = Frozen(new Pen(_highContrast ? SystemColors.GrayTextBrush : new SolidColorBrush(Color.FromArgb(0x38, 0x40, 0x80, 0xC0)), 1));
+                var pen = _highContrast ? SystemPen(SystemColors.GrayTextBrush) : GridPen;
                 foreach (var x in xs) Line(dc, pen, page, GuideAxis.X, x);
                 foreach (var y in ys) Line(dc, pen, page, GuideAxis.Y, y);
             }
         }
         if (_guides is not null)
         {
-            var pen = Frozen(new Pen(_highContrast ? SystemColors.HighlightBrush : GuideBrush, 1));
+            var pen = _highContrast ? SystemPen(SystemColors.HighlightBrush) : GuidePen;
             foreach (var guide in _guides.On(page))
                 if (_guideDrag?.Existing != guide) Line(dc, pen, page, guide.Axis, guide.At);
         }
         if (_snapLinesPage == page || Designer.SnapLines.Count > 0 && Designer.PressPage == page)
         {
-            var pen = Frozen(new Pen(_highContrast ? SystemColors.HighlightBrush : SnapBrush, 1) { DashStyle = DashStyles.Dash });
+            var pen = _highContrast ? SystemPen(SystemColors.HighlightBrush, dashed: true) : SnapPen;
             foreach (var s in _snapLinesPage == page ? _snapLines : Designer.SnapLines) Line(dc, pen, page, s.Axis, s.At);
         }
     }
