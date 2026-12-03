@@ -1,0 +1,13 @@
+# Add a sticky note (then undo it, outside the timed phase, so every iteration starts from the same file).
+fixture page1.pdf
+iterations 30
+memory on
+setup:
+zoom fitpage
+page 1
+wait 2000
+each:
+latstep add final note 1 560 300 Nota {i}
+mark -
+undo
+latwait restore final

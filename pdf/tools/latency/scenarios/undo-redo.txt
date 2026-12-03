@@ -1,0 +1,13 @@
+# Undo and redo a sticky note.
+fixture page1.pdf
+iterations 30
+memory on
+setup:
+zoom fitpage
+page 1
+wait 2000
+note 1 560 300 Nota
+latwait added final
+each:
+latstep undo final undo
+latstep redo final redo

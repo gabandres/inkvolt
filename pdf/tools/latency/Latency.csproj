@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Dev tool, not shipped: drives the app's dev script through interaction scenarios and checks roadmap 3.8's targets. See README.md. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>InkvoltPdf.Latency</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The speed benchmark's PDF writer: the fixtures are written object by object, deterministically. -->
+    <Compile Include="..\bench\PdfFileWriter.cs" Link="PdfFileWriter.cs" />
+    <None Include="scenarios\*.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

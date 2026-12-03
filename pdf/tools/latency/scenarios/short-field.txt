@@ -1,0 +1,15 @@
+# A one-line form field: click in, select all, type a new value, click away (enter, keystroke, shown, final).
+fixture form.pdf
+iterations 30
+memory on
+setup:
+spelling on
+zoom fitpage
+page 1
+wait 2000
+each:
+capture f1 1 200 120 300 20
+latfield enter editor 1 350 130
+key A ctrl
+latkeys type Ana Ruiz {i}
+latleave leave noeditor,shown=noeditor+changed:f1,final

@@ -1,0 +1,11 @@
+# A check box: click it (on, then off the next time).
+fixture check.pdf
+iterations 30
+memory on
+setup:
+zoom fitpage
+page 1
+wait 2000
+each:
+capture cb 1 72 120 16 16
+latfield toggle shown=changed:cb,final 1 80 128

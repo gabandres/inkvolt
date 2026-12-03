@@ -1,0 +1,14 @@
+# Draw a pen stroke (timed from the button's release; undone outside the timed phase).
+fixture page1.pdf
+iterations 30
+memory on
+setup:
+zoom fitpage
+page 1
+wait 2000
+tool pen
+each:
+latdrag stroke final 1 100 650 400 650
+mark -
+undo
+latwait restore final
