@@ -2373,16 +2373,19 @@ public sealed partial class ScanPageViewModel : ObservableObject
     /// </summary>
     private static readonly SemaphoreSlim PageWork = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
 
-    /// <summary>One of the pages' heavy steps, on a worker, when <see cref="PageWork"/> has room.</summary>
-    private static async Task<T> PageWorkAsync<T>(Func<Task<T>> work)
+    /// <summary>
+    /// One of the pages' heavy steps, on a worker, when <see cref="PageWork"/> has room. <paramref name="cancel"/> (a save's) drops it
+    /// while it waits: a cancelled save's pages, queued behind the first few, would each still be decoded whole before the first check.
+    /// </summary>
+    private static async Task<T> PageWorkAsync<T>(Func<Task<T>> work, CancellationToken cancel = default)
     {
         Interlocked.Increment(ref _pageWorking);
         try
         {
-            await PageWork.WaitAsync().ConfigureAwait(false);
+            await PageWork.WaitAsync(cancel).ConfigureAwait(false);
             try
             {
-                return await Task.Run(work).ConfigureAwait(false);
+                return await Task.Run(work, cancel).ConfigureAwait(false);
             }
             finally
             {
@@ -2652,7 +2655,7 @@ public sealed partial class ScanPageViewModel : ObservableObject
         var (original, dpi, cancel) = (Original, Dpi, _work.Token);
         // A few at a time, as the checks and OCR (PageWork): a whole page decoded, turned and encoded again.
         var task = cancel.IsCancellationRequested ? Task.FromCanceled<byte[]>(cancel)
-            : PageWorkAsync(() => Task.FromResult(ScanImaging.Jpeg(ScanImaging.Render(original, edits, 0, dpi, cancel))));
+            : PageWorkAsync(() => Task.FromResult(ScanImaging.Jpeg(ScanImaging.Render(original, edits, 0, dpi, cancel))), cancel);
         _jpeg = (edits, task);
         return task;
     }
