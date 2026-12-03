@@ -117,6 +117,8 @@ public partial class DocumentTab
     /// <summary>The bytes the tree was read from (edits need the tree to match the document); null = read-only outline.</summary>
     private byte[]? _bookmarksFrom;
     private int _outlineGeneration;
+    /// <summary>The outline wasn't read for the content now shown (the pane was hidden): <see cref="LoadOutline"/> when the pane shows.</summary>
+    private bool _outlineStale = true;
     private int[]? _selectAfterLoad;
     private bool _outlineJustNavigated;
     private bool _suppressNavigate;
@@ -203,7 +205,6 @@ public partial class DocumentTab
         };
         BookmarkExpandButton.Click += (_, _) => ExpandAll(true);
         BookmarkCollapseButton.Click += (_, _) => ExpandAll(false);
-        LoadOutline();
     }
 
     private ContextMenu BuildBookmarkMenu()
@@ -239,31 +240,42 @@ public partial class DocumentTab
 
     /// <summary>
     /// Shows the outline: MuPDF's at once (first load), then the document's bookmarks read in the background, which can
-    /// be edited. Expanded bookmarks stay expanded across edits.
+    /// be edited. Expanded bookmarks stay expanded across edits. Read only while the Bookmarks pane is shown, else when it
+    /// next is (<see cref="_outlineStale"/>): a file opened in place isn't read into memory, nor any file parsed, for a
+    /// pane no one looks at.
     /// </summary>
-    private void LoadOutline()
+    private void LoadOutline(bool now = false)
     {
         var generation = ++_outlineGeneration;
-        var expanded = _bookmarks.SelectMany(b => b.SelfAndDescendants()).Where(b => b.IsExpanded).Select(b => PathKey(b.PathIn(_bookmarks))).ToHashSet();
         _bookmarksFrom = null;
         BookmarkTools.IsEnabled = false;
+        if (_pane != NavPaneKind.Bookmarks && !now)
+        {
+            _outlineStale = true;
+            return;
+        }
+        _outlineStale = false;
+        var expanded = _bookmarks.SelectMany(b => b.SelfAndDescendants()).Where(b => b.IsExpanded).Select(b => PathKey(b.PathIn(_bookmarks))).ToHashSet();
         if (_bookmarks.Count == 0 || !Session.IsPdf)
         {
             Fill(Session.Engine.GetOutline().Select(FromEngine).ToList(), expanded);
             if (!Session.IsPdf) return;
         }
 
-        var data = Session.Data;
+        var session = Session;
         var password = Session.Password;
-        _ = Task.Run(() => Bookmarks.Read(data, password)).ContinueWith(t =>
+        // The bytes are taken on the worker: a file opened in place is read there, not on the UI thread.
+        _ = Task.Run(() => { var d = session.Data; return (Data: d, Tree: Bookmarks.Read(d, password)); }).ContinueWith(t =>
         {
-            if (_disposed || generation != _outlineGeneration || !ReferenceEquals(data, Session.Data)) return;
+            if (_disposed || generation != _outlineGeneration) return;
             if (t.IsFaulted)
             {
                 Log.Write($"Bookmarks unreadable for editing: {t.Exception?.GetBaseException().Message}");
                 return; // MuPDF's outline stays, read-only
             }
-            Fill(t.Result.Select(b => FromCore(b, null)).ToList(), expanded);
+            var data = t.Result.Data;
+            if (!ReferenceEquals(data, Session.Data)) return;
+            Fill(t.Result.Tree.Select(b => FromCore(b, null)).ToList(), expanded);
             _bookmarksFrom = data;
             BookmarkTools.IsEnabled = true;
             if (_selectAfterLoad is { } path && Find(path) is { } select)
@@ -583,6 +595,7 @@ public partial class DocumentTab
     /// <summary>The tree as "Title[page]{children}", with whether it can be edited.</summary>
     internal string DevBookmarks()
     {
+        if (_outlineStale) LoadOutline(now: true);
         static string Show(IEnumerable<BookmarkNode> nodes) => string.Join(" ", nodes.Select(n =>
             $"{n.Title}[{n.PageIndex + 1}{(n.Top is { } t ? $"@{t:0}" : "")}]{(n.Children.Count > 0 ? "{" + Show(n.Children) + "}" : "")}"));
         return $"{(BookmarksEditable ? "editable" : "read-only")}: {Show(_bookmarks)}";
@@ -591,6 +604,7 @@ public partial class DocumentTab
     /// <summary>Runs a bookmark command the way the pane does (see <see cref="DevScript"/>: <c>bookmark …</c>).</summary>
     internal async Task<string> DevBookmark(string arg)
     {
+        if (_outlineStale) LoadOutline(now: true);
         for (var i = 0; i < 40 && !BookmarksEditable; i++) await Task.Delay(100);
         var parts = arg.Split(' ', 3);
         int[] P(string s) => [.. s.Split('.').Select(int.Parse)];

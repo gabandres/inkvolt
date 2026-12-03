@@ -551,7 +551,8 @@ public partial class DocumentTab
             ? Try<ViewerPrefs?>("opening settings", ["/PageMode", "/PageLayout", "/ViewerPreferences", "/OpenAction"], d => DocumentFeatures.ReadViewerPrefs(d, pw), null,
                 new ViewerPrefs(null, null, null, false))
             : null;
-        var title = wantTitle ? Try<string?>("title", ["/Title"], d => PageEditor.ReadMetadata(d, pw).Title, null, "") : null;
+        // The title is shown only when the document asks for it (DisplayDocTitle): not read (a whole parse) for one that doesn't.
+        var title = wantTitle && (!first || prefs is { DisplayDocTitle: true }) ? Try<string?>("title", ["/Title"], d => PageEditor.ReadMetadata(d, pw).Title, null, "") : null;
         // A file recognized by Batch or a scan (or Recognize Text, then saved) with suspect words left: they can be reviewed.
         var suspects = first && Try("suspect words", [TextLayer.FontPrefix], d => TextLayer.HasSuspectWords(d, pw), false, false);
         return new ReviewInfo(labels, marks.Comments, marks.Attachments, layers, order, sigs, xfa, prefs, title, marks.SignatureStamps, marks.Links, suspects);

@@ -168,7 +168,6 @@ public partial class DocumentTab : UserControl, IDisposable
 
         Viewer.SetEngine(session.Engine, _scheduler, keepPosition: false);
         RebuildThumbs();
-        LoadOutline();
         RestoreViewState();
         Viewer.FieldEdited += (_, e) =>
         {
@@ -394,6 +393,7 @@ public partial class DocumentTab : UserControl, IDisposable
             _ => "",
         };
         ReadingOrderShown(kind == NavPaneKind.ReadingOrder);
+        if (kind == NavPaneKind.Bookmarks && _outlineStale) LoadOutline();
         UpdatePaneDetail();
         if (kind == NavPaneKind.Pages) SyncThumbSelection();
         if (remember)

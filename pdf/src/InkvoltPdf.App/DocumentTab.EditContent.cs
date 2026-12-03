@@ -83,7 +83,8 @@ public partial class DocumentTab
     /// <summary>Reads the document's language off the UI thread (spell check on, a PDF of reasonable size).</summary>
     private void ReadDocumentLanguage()
     {
-        if (!Spelling.On || !Session.IsPdf || _disposed || Session.Data.Length > MaxLanguageRead) return;
+        // A file opened in place is over the limit: asking for its bytes would read it all.
+        if (!Spelling.On || !Session.IsPdf || _disposed || Session.IsInPlace || Session.Data.Length > MaxLanguageRead) return;
         var (data, pw) = (Session.Data, Session.Password);
         var read = _documentLanguage = Task.Run(() => SpellChecker.DocumentLanguage(data, pw));
         _ = read.ContinueWith(t =>
