@@ -101,7 +101,12 @@ public partial class App : Application
             Log.Write($"Unobserved task exception: {args.Exception}");
             args.SetObserved();
         };
-        AppDomain.CurrentDomain.UnhandledException += (_, args) => Log.Write($"FATAL: {args.ExceptionObject}");
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            Log.Write($"FATAL: {args.ExceptionObject}");
+            AppState.Flush(); // the settings saved so far (they're written in the background)
+        };
+        SessionEnding += (_, _) => AppState.Flush(); // Windows may end the process soon after: on disk now, then again at exit
         TextScale.Start(this); // Windows' Text size, for every window from here on
 
         base.OnStartup(e);
@@ -395,6 +400,7 @@ public partial class App : Application
         Tray?.Dispose();
         _vm?.Dispose();
         _instance?.Dispose();
+        AppState.Flush(); // the settings saved last (the window's place, as it closed) are on disk before the process ends below
         base.OnExit(e);
         EndWithoutDllTeardown(e.ApplicationExitCode);
     }
