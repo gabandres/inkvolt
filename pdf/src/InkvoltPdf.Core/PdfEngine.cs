@@ -364,43 +364,111 @@ public sealed partial class PdfEngine : IDisposable
 
     private RenderedImage Render(int page, double scale, RectD? region, CancellationToken cancel, bool annotations, ViewScale? view)
     {
+        if (Checked(page, scale, view, cancel) is { } drawn)
+            using (drawn)
+                return drawn.ToBgr();
+        lock (_gate)
+        {
+            var (area, px) = Prepare(page, scale, region, cancel);
+            var pixels = GC.AllocateUninitializedArray<byte>(px.Width * px.Height * 3);
+            unsafe
+            {
+                fixed (byte* p = pixels) Draw(page, area, scale, (IntPtr)p, annotations, cancel);
+            }
+            return new RenderedImage(px.Width, px.Height, pixels);
+        }
+    }
+
+    /// <summary>
+    /// A page (or a region of it, in page points) with its comments, rendered for the screen at <paramref name="scale"/>
+    /// pixels per point (<see cref="ScreenImage"/>: 32-bit, in native memory, the caller disposes it).
+    /// </summary>
+    /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired (MuPDF stops mid-render).</exception>
+    /// <exception cref="InvalidOperationException">The image would exceed <see cref="MaxPixels"/>.</exception>
+    /// <exception cref="PageRefusedException">The page's check refused it.</exception>
+    public ScreenImage RenderScreen(int page, double scale, RectD? region = null, CancellationToken cancel = default) =>
+        RenderScreen(page, scale, region, cancel, region is null ? new ViewScale(scale, long.MaxValue) : null);
+
+    /// <summary><see cref="RenderScreen(int, double, RectD?, CancellationToken)"/> of the whole page at the scale <paramref name="view"/> gives it (as <see cref="Render(int, ViewScale, CancellationToken)"/>).</summary>
+    /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired (MuPDF stops mid-render).</exception>
+    /// <exception cref="InvalidOperationException">The image would exceed <see cref="MaxPixels"/>.</exception>
+    /// <exception cref="PageRefusedException">The page's check refused it.</exception>
+    public ScreenImage RenderScreen(int page, ViewScale view, CancellationToken cancel = default) =>
+        RenderScreen(page, view.For(_pages[page]), null, cancel, view);
+
+    private ScreenImage RenderScreen(int page, double scale, RectD? region, CancellationToken cancel, ViewScale? view)
+    {
+        if (Checked(page, scale, view, cancel) is { } drawn) return drawn;
+        lock (_gate)
+        {
+            var (area, px) = Prepare(page, scale, region, cancel);
+            var image = new ScreenImage(px.Width, px.Height);
+            try
+            {
+                // Drawn as the 24-bit render, into the image's first three quarters, then widened in place: MuPDF's own
+                // 32-bit render has a transparent page, and is no quicker.
+                Draw(page, area, scale, image.Pixels, true, cancel);
+                image.WidenBgr();
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Waits for the page's check (<see cref="Vet(int, double, ViewScale?, CancellationToken)"/>): the check's picture of the
+    /// page at <paramref name="scale"/> when it drew one (for a whole page asked with <paramref name="view"/>), else null
+    /// and the page is drawn here.
+    /// </summary>
+    private ScreenImage? Checked(int page, double scale, ViewScale? view, CancellationToken cancel)
+    {
         cancel.ThrowIfCancellationRequested();
-        // A page not checked yet is drawn by its check, at this scale, when the whole page is asked for.
-        if (Vet(page, view is null ? 0 : scale, view, cancel) is { } drawn)
+        if (Vet(page, view is null ? 0 : scale, view, cancel) is not { } drawn) return null;
+        try
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancel.ThrowIfCancellationRequested();
             VerifySizeLoading(page);
             return drawn;
         }
-        lock (_gate)
+        catch
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            cancel.ThrowIfCancellationRequested();
-            _loaded.Touch(page);
-            VerifySize(page);
-            var g = _pages[page];
-            var r = region ?? new RectD(0, 0, g.Width, g.Height);
-            var area = new Rectangle(g.OriginX + r.X, g.OriginY + r.Y, g.OriginX + r.Right, g.OriginY + r.Bottom);
-            var px = area.Round(scale);
-            CheckSize(px.Width, px.Height);
-            var bytes = MuPDFDocument.GetRenderedSize(area, scale, PixelFormats.BGR);
-            if (bytes != px.Width * px.Height * 3)
-                throw new InvalidOperationException($"Unexpected render buffer size {bytes} for {px.Width}x{px.Height}.");
-            var pixels = GC.AllocateUninitializedArray<byte>(bytes);
-            unsafe
-            {
-                fixed (byte* p = pixels)
-                {
-                    _clones ??= AbortableRender.Clone(_ctx, StripThreads);
-                    if (!annotations) _doc.Render(page, area, scale, PixelFormats.BGR, (IntPtr)p, includeAnnotations: false);
-                    else if (!AbortableRender.TryRender(_ctx, _doc, page, area, scale, (IntPtr)p, cancel, _clones))
-                        _doc.Render(page, area, scale, PixelFormats.BGR, (IntPtr)p, includeAnnotations: true);
-                    cancel.ThrowIfCancellationRequested();
-                }
-            }
-            return new RenderedImage(px.Width, px.Height, pixels);
+            drawn.Dispose();
+            throw;
         }
+    }
+
+    /// <summary>The area and pixel box of a render of <paramref name="region"/> (the whole page for null). Under _gate.</summary>
+    /// <exception cref="InvalidOperationException">The image would exceed <see cref="MaxPixels"/>.</exception>
+    private (Rectangle Area, RoundedRectangle Px) Prepare(int page, double scale, RectD? region, CancellationToken cancel)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        cancel.ThrowIfCancellationRequested();
+        _loaded.Touch(page);
+        VerifySize(page);
+        var g = _pages[page];
+        var r = region ?? new RectD(0, 0, g.Width, g.Height);
+        var area = new Rectangle(g.OriginX + r.X, g.OriginY + r.Y, g.OriginX + r.Right, g.OriginY + r.Bottom);
+        var px = area.Round(scale);
+        CheckSize(px.Width, px.Height);
+        var bytes = MuPDFDocument.GetRenderedSize(area, scale, PixelFormats.BGR);
+        if (bytes != (long)px.Width * px.Height * 3)
+            throw new InvalidOperationException($"Unexpected render buffer size {bytes} for {px.Width}x{px.Height}.");
+        return (area, px);
+    }
+
+    /// <summary>Draws <paramref name="area"/> as packed BGR into <paramref name="target"/> (as <see cref="Prepare"/> sized it). Under _gate.</summary>
+    private void Draw(int page, Rectangle area, double scale, IntPtr target, bool annotations, CancellationToken cancel)
+    {
+        _clones ??= AbortableRender.Clone(_ctx, StripThreads);
+        if (!annotations) _doc.Render(page, area, scale, PixelFormats.BGR, target, includeAnnotations: false);
+        else if (!AbortableRender.TryRender(_ctx, _doc, page, area, scale, target, cancel, _clones))
+            _doc.Render(page, area, scale, PixelFormats.BGR, target, includeAnnotations: true);
+        cancel.ThrowIfCancellationRequested();
     }
 
     /// <summary>Renders a page straight to a PNG or JPEG file at the given resolution.</summary>
@@ -592,8 +660,9 @@ public sealed partial class PdfEngine : IDisposable
                     Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = n }, k =>
                     {
                         var s = strips[k];
-                        var strip = GC.AllocateUninitializedArray<byte>(s.Rows * stride);
-                        fixed (byte* p = strip)
+                        // Native, freed at once: a strip is a quarter of a page, too large for anything but the LOH.
+                        var p = (byte*)NativeMemory.Alloc((nuint)((long)s.Rows * stride));
+                        try
                         {
                             var r = Native!(clones[k], list, s.Area.X0, s.Area.Y0, s.Area.X1, s.Area.Y1, (float)scale, (int)PixelFormats.BGR, (IntPtr)p, cookies[k]);
                             if (r != 0)
@@ -603,6 +672,10 @@ public sealed partial class PdfEngine : IDisposable
                             }
                             var bytes = (long)(s.To - s.From) * stride;
                             Buffer.MemoryCopy(p + (long)(s.From - s.Top) * stride, (byte*)pixels + (long)(s.From - px.Y0) * stride, bytes, bytes);
+                        }
+                        finally
+                        {
+                            NativeMemory.Free(p);
                         }
                     });
                 }

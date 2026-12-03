@@ -148,6 +148,24 @@ public class PageTextTests
     [InlineData(90)]
     [InlineData(180)]
     [InlineData(270)]
+    public void ScreenImagesTurnAsRenderedImagesDo(int rotation)
+    {
+        // 5 x 3, every pixel's bytes its own.
+        var px = new byte[5 * 3 * 3];
+        for (var i = 0; i < px.Length; i++) px[i] = (byte)(i * 7);
+        var img = new RenderedImage(5, 3, px);
+        var screen = ScreenImage.From(img);
+        using var turned = screen.Rotated(rotation);
+        var expected = img.Rotated(rotation);
+        Assert.Equal((expected.Width, expected.Height), (turned.Width, turned.Height));
+        Assert.Equal(expected.Pixels, turned.ToBgr().Pixels);
+        Assert.Throws<ObjectDisposedException>(() => screen.Pixels); // only the turned one is held
+    }
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(270)]
     public void RenderedImagesTurnLikeTheView(int rotation)
     {
         // 3 x 2 image; each pixel's blue byte is its index.

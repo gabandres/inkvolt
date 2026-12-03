@@ -1003,7 +1003,7 @@ public sealed partial class PageViewer : ScrollViewer
                 var s = fullScale;
                 var whole = new RectD(0, 0, g.Width, g.Height);
                 var (ox, oy) = PixelOrigin(g, whole, s);
-                _scheduler.Enqueue($"p{page}", priority, ct => ToBitmap(engine.Render(p, view, ct).Rotated(rotation, ct), invert, ct), result =>
+                _scheduler.Enqueue($"p{page}", priority, ct => ToBitmap(engine.RenderScreen(p, view, ct).Rotated(rotation, ct), invert, ct), result =>
                 {
                     if (gen != _generation || result is not BitmapSource bmp) return;
                     _full[p] = new PageBitmap(bmp, s, whole, ox, oy, rotation);
@@ -1039,7 +1039,7 @@ public sealed partial class PageViewer : ScrollViewer
                         var s = scale;
                         var (ox, oy) = PixelOrigin(g, region, s);
                         _pendingTiles[p] = (s, region, gen);
-                        _scheduler.Enqueue($"d{page}", priority + 0.5, ct => ToBitmap(engine.Render(p, s, region, ct).Rotated(rotation, ct), invert, ct), result =>
+                        _scheduler.Enqueue($"d{page}", priority + 0.5, ct => ToBitmap(engine.RenderScreen(p, s, region, ct).Rotated(rotation, ct), invert, ct), result =>
                         {
                             if (gen != _generation || result is not BitmapSource bmp) return;
                             _pendingTiles.Remove(p);
@@ -1106,7 +1106,7 @@ public sealed partial class PageViewer : ScrollViewer
         if (s > 0.7 * fullScale) return; // hardly smaller: the full render is as quick
         var (gen, invert, rotation, whole) = (_generation, EffectiveInvert, _viewRotation, new RectD(0, 0, g.Width, g.Height));
         var (ox, oy) = PixelOrigin(g, whole, s);
-        _scheduler!.Enqueue($"q{page}", priority, ct => ToBitmap(engine.Render(page, s, null, ct).Rotated(rotation, ct), invert, ct), result =>
+        _scheduler!.Enqueue($"q{page}", priority, ct => ToBitmap(engine.RenderScreen(page, s, null, ct).Rotated(rotation, ct), invert, ct), result =>
         {
             if (gen != _generation || result is not BitmapSource bmp || _full.ContainsKey(page)) return;
             _stale[page] = new PageBitmap(bmp, s, whole, ox, oy, rotation);
@@ -1148,7 +1148,7 @@ public sealed partial class PageViewer : ScrollViewer
     /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired while applying night colors.</exception>
     public static BitmapSource ToBitmap(RenderedImage img, bool invert, CancellationToken cancel = default)
     {
-        if (invert) NightColors(img.Pixels, cancel);
+        if (invert) NightColors(img.Pixels, 3, cancel);
         return ToBitmap(img);
     }
 
@@ -1160,16 +1160,17 @@ public sealed partial class PageViewer : ScrollViewer
     /// paper becomes dark gray and black text becomes light gray rather than harsh pure white on black. Each channel
     /// is shifted by 255 - max - min (which keeps it within 0..255), then mapped through a table.
     /// </summary>
+    /// <param name="px">Pixels of <paramref name="size"/> bytes (BGR, or BGRA whose alpha is left alone).</param>
     /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired (checked every 64K pixels).</exception>
-    private static void NightColors(byte[] px, CancellationToken cancel)
+    private static void NightColors(Span<byte> px, int size, CancellationToken cancel)
     {
-        const int Band = 3 * 65536;
+        var band = size * 65536;
         var levels = NightLevels;
-        for (var start = 0; start < px.Length; start += Band)
+        for (var start = 0; start < px.Length; start += band)
         {
             cancel.ThrowIfCancellationRequested();
-            var end = Math.Min(px.Length - 2, start + Band);
-            for (var i = start; i < end; i += 3)
+            var end = Math.Min(px.Length - 2, start + band);
+            for (var i = start; i < end; i += size)
             {
                 int b = px[i], g = px[i + 1], r = px[i + 2];
                 int max = b > g ? b : g, min = b > g ? g : b;
@@ -1188,6 +1189,22 @@ public sealed partial class PageViewer : ScrollViewer
         var bmp = BitmapSource.Create(img.Width, img.Height, 96, 96, PixelFormats.Bgr24, null, img.Pixels, img.Stride);
         bmp.Freeze();
         return bmp;
+    }
+
+    /// <summary>
+    /// A render for the screen as the bitmap WPF draws (its one copy, in WPF's own 32-bit format, so nothing is converted
+    /// again to draw it), in night colors when <paramref name="invert"/>; the render's memory is freed whatever happens.
+    /// </summary>
+    /// <exception cref="OperationCanceledException"><paramref name="cancel"/> fired while applying night colors.</exception>
+    public static BitmapSource ToBitmap(ScreenImage img, bool invert, CancellationToken cancel = default)
+    {
+        using (img)
+        {
+            if (invert) NightColors(img.Span, 4, cancel);
+            var bmp = BitmapSource.Create(img.Width, img.Height, 96, 96, PixelFormats.Pbgra32, null, img.Pixels, img.Length, img.Stride);
+            bmp.Freeze();
+            return bmp;
+        }
     }
 
     private static readonly Brush PageBrush = Frozen(Brushes.White);

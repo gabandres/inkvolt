@@ -44,7 +44,7 @@ public sealed partial class PdfEngine
     /// large (<see cref="PageChecks.PictureSize"/>), and each page asked ahead at the scale <paramref name="view"/> gives it.
     /// </summary>
     /// <returns>The check's picture of the page at <paramref name="scale"/>; null when the page is to be drawn here.</returns>
-    private RenderedImage? Vet(int page, double scale, ViewScale? view, CancellationToken cancel)
+    private ScreenImage? Vet(int page, double scale, ViewScale? view, CancellationToken cancel)
     {
         if (Volatile.Read(ref _verdicts) is { } known)
             switch ((PageVerdict)Volatile.Read(ref known[page]))
@@ -71,7 +71,7 @@ public sealed partial class PdfEngine
             if (picture > 0 && (request.PictureScale == picture || plan.WantPicture(request, picture))) Pictured(request);
             if (_checkAhead) AskAfter(page, request, view);
         }
-        RenderedImage? taken = null;
+        ScreenImage? taken = null;
         try
         {
             request.Done.Wait(cancel);

@@ -484,18 +484,20 @@ internal sealed class CheckRequest(CheckedDocument doc, int page)
     public double PictureScale { get; set; }
 
     private readonly Lock _pictureGate = new();
-    private RenderedImage? _picture; // under _pictureGate
+    private ScreenImage? _picture; // under _pictureGate
     private bool _dropped;           // under _pictureGate
     private readonly TaskCompletionSource _pictureEnded = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>Completes once no picture is coming any more: kept, not drawn in time, refused, or the process gone.</summary>
     public Task PictureEnded => _pictureEnded.Task;
 
-    /// <summary>The check process's picture, kept until it is taken or dropped.</summary>
-    public void Keep(RenderedImage picture)
+    /// <summary>The check process's picture, kept until it is taken or dropped (then freed): the request owns it.</summary>
+    public void Keep(ScreenImage picture)
     {
+        ScreenImage? unwanted = picture;
         lock (_pictureGate)
-            if (!_dropped) _picture = picture;
+            if (!_dropped) (_picture, unwanted) = (picture, _picture);
+        unwanted?.Dispose(); // the one replaced, or this one when no one wants it
     }
 
     /// <summary>Nothing more will come from the check process for this request.</summary>
@@ -514,8 +516,8 @@ internal sealed class CheckRequest(CheckedDocument doc, int page)
             return scale > 0 && scale == PictureScale && !_dropped && (_picture is not null || !PictureEnded.IsCompleted);
     }
 
-    /// <summary>The picture, once, if it was drawn at <paramref name="scale"/>: nothing is kept after it is taken.</summary>
-    public RenderedImage? TakePicture(double scale)
+    /// <summary>The picture, once, if it was drawn at <paramref name="scale"/>: nothing is kept after it is taken (the taker disposes it).</summary>
+    public ScreenImage? TakePicture(double scale)
     {
         lock (_pictureGate)
         {
@@ -530,11 +532,14 @@ internal sealed class CheckRequest(CheckedDocument doc, int page)
     /// <summary>No one will take the picture (another page's took its place): its memory goes. <see cref="PageCheckPlan.DropPicture"/> also unasks one not sent yet.</summary>
     public void DropPicture()
     {
+        ScreenImage? dropped;
         lock (_pictureGate)
         {
+            dropped = _picture;
             _picture = null;
             _dropped = true;
         }
+        dropped?.Dispose();
     }
 
     /// <summary>Decided; anything but fine draws no picture.</summary>
@@ -1174,9 +1179,7 @@ internal sealed class PageCheckPlan(string exe, IReadOnlyList<string> args) : ID
                     // Only the size asked for is taken: the process read an untrusted file.
                     if (ReadInt(PageChecks.PictureSlack) != size.Width || ReadInt(PageChecks.PictureSlack) != size.Height)
                         throw new InvalidDataException("Not the picture asked for.");
-                    var pixels = GC.AllocateUninitializedArray<byte>(checked(size.Width * size.Height * 3));
-                    ReadExactly(pixels, PageChecks.PictureSlack);
-                    request.Keep(new RenderedImage(size.Width, size.Height, pixels));
+                    request.Keep(ReadPicture(size.Width, size.Height));
                     came = true;
                 }
             }
@@ -1308,6 +1311,41 @@ internal sealed class PageCheckPlan(string exe, IReadOnlyList<string> args) : ID
             var buffer = new byte[4];
             ReadExactly(buffer, limit);
             return System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(buffer);
+        }
+
+        /// <summary>
+        /// A picture's packed BGR24 rows from the process, all within <see cref="PageChecks.PictureSlack"/>, read a band at a
+        /// time straight into the screen's 32-bit form: no page-sized array on the managed heap.
+        /// </summary>
+        /// <exception cref="TimeoutException">It didn't come in time.</exception>
+        private ScreenImage ReadPicture(int width, int height)
+        {
+            var image = new ScreenImage(width, height);
+            var rowBytes = width * 3;
+            var rows = Math.Max(1, (1 << 18) / rowBytes);
+            var band = System.Buffers.ArrayPool<byte>.Shared.Rent(rows * rowBytes);
+            var since = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                for (var y = 0; y < height; y += rows)
+                {
+                    var bytes = Math.Min(rows, height - y) * rowBytes;
+                    var left = PageChecks.PictureSlack - System.Diagnostics.Stopwatch.GetElapsedTime(since);
+                    if (left <= TimeSpan.Zero) throw new TimeoutException();
+                    _pipe!.ReadExactly(band.AsSpan(0, bytes), left);
+                    image.WriteBgr(y, band.AsSpan(0, bytes));
+                }
+                return image;
+            }
+            catch
+            {
+                image.Dispose();
+                throw;
+            }
+            finally
+            {
+                System.Buffers.ArrayPool<byte>.Shared.Return(band);
+            }
         }
 
         /// <summary>Fills <paramref name="buffer"/> from the process, within <paramref name="limit"/>.</summary>
