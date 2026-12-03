@@ -400,6 +400,7 @@ public sealed class TrayController : IDisposable
         if (_hidden) return;
         _hidden = true;
         foreach (var p in _vm.Printers) p.Suspend();
+        _vm.InNotificationArea = true;
         StartPolling(atStartup ? TimeSpan.FromMinutes(1) : null);
         if (!_settings.HintShown && !atStartup && _icon is not null)
         {
@@ -418,6 +419,7 @@ public sealed class TrayController : IDisposable
         {
             _hidden = false;
             foreach (var p in _vm.Printers) p.Resume();
+            _vm.InNotificationArea = false;
         }
         if (w.WindowState == WindowState.Minimized) w.WindowState = WindowState.Normal;
         w.Show();

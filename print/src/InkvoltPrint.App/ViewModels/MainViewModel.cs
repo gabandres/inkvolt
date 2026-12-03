@@ -680,6 +680,27 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     private static readonly TimeSpan QueueListInterval = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// The same while the window is in the notification area: nobody sees the list, and Windows' own notices (a queue added,
+    /// removed or renamed; a USB device plugged in or out; TWAIN's sources read) still relist at once. A relist costs 50-80 ms of
+    /// processor time here, and the spooler's and WIA's on their side.
+    /// </summary>
+    private static readonly TimeSpan HiddenQueueListInterval = TimeSpan.FromMinutes(5);
+
+    private bool _inNotificationArea;
+
+    /// <summary>The window went to the notification area (true) or came back (false: the queues are read again at once).</summary>
+    public bool InNotificationArea
+    {
+        get => _inNotificationArea;
+        set
+        {
+            if (_inNotificationArea == value) return;
+            _inNotificationArea = value;
+            if (!value) RelistQueues();
+        }
+    }
+
     /// <summary>Discovery's first sweep can take this long; network queues show after it at the latest.</summary>
     private static readonly TimeSpan SweepLimit = TimeSpan.FromSeconds(45);
 
@@ -725,7 +746,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 }
                 // A driver the user is installing from the maker's link (a Store copy): is the device there now?
                 foreach (var waiting in NeedsDriver.Where(v => v.IsWaitingForInstall).ToList()) await waiting.CheckAgainAsync();
-                await _relist.WaitAsync(QueueListInterval, ct);
+                await _relist.WaitAsync(_inNotificationArea ? HiddenQueueListInterval : QueueListInterval, ct);
             }
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException) { }
