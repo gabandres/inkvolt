@@ -105,6 +105,8 @@ public partial class App : Application
         TextScale.Start(this); // Windows' Text size, for every window from here on
 
         base.OnStartup(e);
+        var perf = demo && Array.IndexOf(args, DevPerf.Argument) is var pf and >= 0 && pf + 1 < args.Length ? args[pf + 1] : null;
+        if (perf is not null && !args.Contains("--perf-quiet")) DevPerf.Start(Dispatcher);
         Log.Write($"Inkvolt Print started ({Environment.ProcessPath})");
         if (AppState.MovedLegacyData) Log.Write("Data folder carried over from its pre-rename location");
 
@@ -142,6 +144,7 @@ public partial class App : Application
         WindowFrame.FollowAllWindows();
         WindowFrame.ApplyTheme(Array.IndexOf(args, "--theme") is var t and >= 0 && t + 1 < args.Length ? args[t + 1] : _vm.State.Theme);
         MainWindow = new MainWindow { DataContext = _vm };
+        if (perf is not null) DevPerf.Watch(MainWindow);
         if (DevSnapshot.Size(args) is not null) WindowFrame.KeepsOnScreen = false;
         WindowFrame.FitBeforeShow(MainWindow); // a small screen: the title bar on it (WindowFrame.KeepOnScreen keeps it there)
         if (!devRun)
@@ -235,6 +238,7 @@ public partial class App : Application
             _ = DevSnapshot.ShareAsync(_vm);
         if (Array.IndexOf(args, "--snapshot") is var i and >= 0 && i + 1 < args.Length)
             _ = DevSnapshot.RunAsync((MainWindow)MainWindow, args[i + 1], args); // it reads its own flags
+        else if (perf is not null) _ = DevPerf.RunAsync(this, _vm, perf, args);
         _started = true;
     }
 
