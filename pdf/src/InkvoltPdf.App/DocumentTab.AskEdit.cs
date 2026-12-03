@@ -163,7 +163,7 @@ public partial class DocumentTab
                 {
                     var (title, page) = (step.Text, step.Pages[0]);
                     ok = await RunEdit(Strings.AskEdit_BookmarkUndo,
-                        (d, pw) => Bookmarks.SetOutline(d, pw, [.. Bookmarks.Read(d, pw), new Bookmark(title, page)]), contentOnly: true);
+                        (d, pw) => Bookmarks.SetOutline(d, pw, [.. Bookmarks.Read(d, pw), new Bookmark(title, page)]), change: DocumentChange.Bookmarks);
                     break;
                 }
                 case AskEditKind.HighlightText:
@@ -202,6 +202,6 @@ public partial class DocumentTab
         }
         var author = Author;
         return await TryEdit(Loc.Plural(hits.Count, Strings.Marks_Highlight_One, Strings.Marks_Highlight_Many),
-            (d, pw) => SearchMarks.Apply(d, pw, hits, TextMarkupKind.Highlight, author).Data, contentOnly: true) is EditOutcome.Done or EditOutcome.NoChange;
+            (d, pw) => SearchMarks.Apply(d, pw, hits, TextMarkupKind.Highlight, author).Data, change: DocumentChange.Annotations(hits.Select(h => h.Page))) is EditOutcome.Done or EditOutcome.NoChange;
     }
 }

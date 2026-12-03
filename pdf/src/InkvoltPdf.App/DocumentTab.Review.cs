@@ -240,6 +240,7 @@ public partial class DocumentTab
     private bool _hadViewState;
     private string[]? _labels;
     private object? _reviewData; // the content (DocumentSession.ContentKey) the review was read from
+    private ReviewInfo? _review;  // what was read from it
     private IReadOnlyList<AnnotationInfo> _annotations = [];
     private List<CommentItem> _commentItems = [];
     private IReadOnlyList<AttachmentInfo> _attachments = [];
@@ -448,8 +449,12 @@ public partial class DocumentTab
     /// <summary>How long the view stays still before a document's first read of its review panes; and the most it waits.</summary>
     private static readonly TimeSpan ReviewQuiet = TimeSpan.FromSeconds(1), ReviewWaitMost = TimeSpan.FromSeconds(10);
 
-    /// <summary>Reads labels, comments, attachments, layers and signatures off the UI thread (the latest request wins).</summary>
-    private async Task LoadReviewAsync()
+    /// <summary>
+    /// Reads labels, comments, attachments, layers and signatures off the UI thread (the latest request wins). After a
+    /// change (<paramref name="refresh"/>) of the content last read (<paramref name="before"/>), only what it made stale
+    /// is read again; the signatures always are (an edit changes what they cover).
+    /// </summary>
+    private async Task LoadReviewAsync(Refresh? refresh = null, object? before = null)
     {
         if (!Session.IsPdf || _disposed) return;
         var ticket = ++_reviewLoad;
@@ -470,7 +475,10 @@ public partial class DocumentTab
         try
         {
             var online = _onlineRevocation;
-            info = await Task.Run(() => ReadReview(session, pw, first, wantTitle, online));
+            var previous = refresh is not null && before is not null && ReferenceEquals(_reviewData, before) ? _review : null;
+            var want = previous is null ? DocumentViews.All : refresh!.What;
+            var reads = DocumentReads.For(session);
+            info = await Task.Run(() => ReadReview(session, reads, pw, first, wantTitle, online, want, previous));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -479,24 +487,31 @@ public partial class DocumentTab
         }
         if (ticket != _reviewLoad || _disposed) return;
         _reviewLoadedOnce = true;
+        var kept = _review; // what was shown: a part the change left as it was isn't shown again
+        _review = info;
         _reviewData = content;
 
         _labels = info.Labels is { } l && l.Length == Viewer.PageCount ? l : null;
         foreach (var t in _thumbs) t.SetLabel(PageLabel(t.Index), Viewer.PageCount);
 
-        _annotations = info.Annotations;
-        Viewer.SetSignatureStamps(info.SignatureStamps);
-        Viewer.SetLinkAnnotations(info.Links);
-        Viewer.SetAnnotations([.. _annotations.Where(a => !a.IsInkvoltPdfStamp)]);
-        RefreshCommentList();
+        if (!ReferenceEquals(kept?.Annotations, info.Annotations))
+        {
+            _annotations = info.Annotations;
+            Viewer.SetSignatureStamps(info.SignatureStamps);
+            Viewer.SetLinkAnnotations(info.Links);
+            Viewer.SetAnnotations([.. _annotations.Where(a => !a.IsInkvoltPdfStamp)]);
+            RefreshCommentList();
+            _attachments = info.Attachments;
+            RefreshAttachments();
+        }
 
-        _attachments = info.Attachments;
-        RefreshAttachments();
-
-        _layers = info.Layers;
-        _layerOrder = info.LayerOrder;
-        RefreshLayerTree();
-        if (_layerChoice.Count > 0 && _viewEngine is null) _ = ApplyLayersAsync();
+        if (!ReferenceEquals(kept?.Layers, info.Layers) || !ReferenceEquals(kept?.LayerOrder, info.LayerOrder))
+        {
+            _layers = info.Layers;
+            _layerOrder = info.LayerOrder;
+            RefreshLayerTree();
+        }
+        if (_layerChoice.Count > 0 && _viewEngine is null) _ = ApplyLayersAsync(); // the view of chosen layers, made from these bytes
 
         if (info.Signatures is { } sigs)
         {
@@ -520,17 +535,21 @@ public partial class DocumentTab
     }
 
     /// <summary>
-    /// What the review panes show, read from the session's bytes. A huge file opened in place is read (and parsed) only
-    /// for what its bytes mention: a reader none of whose names it mentions gets what it returns for a file without them.
+    /// What the review panes show, read from the content's one read (<see cref="DocumentReads"/>, which skips a reader
+    /// none of whose names the bytes mention), but the signatures, which are checked against the bytes themselves.
     /// </summary>
-    private static ReviewInfo ReadReview(DocumentSession session, string? pw, bool first, bool wantTitle, RevocationSnapshot? online)
+    /// <param name="want">What to read (<see cref="DocumentViews"/>); the rest is <paramref name="previous"/>'s (null: read everything).</param>
+    private static ReviewInfo ReadReview(DocumentSession session, DocumentReads reads, string? pw, bool first, bool wantTitle, RevocationSnapshot? online,
+        DocumentViews want = DocumentViews.All, ReviewInfo? previous = null)
     {
-        T Try<T>(string what, string[] names, Func<byte[], T> read, T fallback, T absent)
+        bool Wants(DocumentViews views) => previous is null || (want & views) != 0;
+        // Every reader is asked for first, so they all run over the one read of the document.
+        Task<T>? Ask<T>(bool wanted, DocumentReader<T> reader) => wanted ? reads.ReadAsync(reader) : null;
+        T Take<T>(Task<T> asked, string what, T fallback)
         {
-            if (!names.Any(session.MayContain)) return absent;
             try
             {
-                return read(session.Data);
+                return asked.GetAwaiter().GetResult();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -538,24 +557,44 @@ public partial class DocumentTab
                 return fallback;
             }
         }
-        var labels = Try("page labels", ["/PageLabels"], d => DocumentFeatures.PageLabels(d, pw), null, null);
-        // Comments, attachments, signature stamps and links from one read of the document (each part failing alone, logged).
-        var marks = Try("page annotations", ["/Annots", "/EmbeddedFiles"],
-            d => Annotations.ReadPages(d, pw, (what, ex) => Log.Write($"Reading {what} failed: {ex.Message}")), new PageAnnotations([], [], [], []), new PageAnnotations([], [], [], []));
-        var layers = Try<IReadOnlyList<LayerInfo>>("layers", ["/OCProperties"], d => Layers.List(d, pw), [], []);
-        var order = layers.Count > 0 ? Try<IReadOnlyList<LayerOrderNode>>("layer order", ["/OCProperties"], d => Layers.ReadOrder(d, pw), [], []) : [];
+        var askLabels = Ask(Wants(DocumentViews.Labels), DocumentReaders.Labels);
+        var askMarks = Ask(Wants(DocumentViews.Comments), DocumentReaders.Marks);
+        var askLayers = Ask(Wants(DocumentViews.Layers), DocumentReaders.Layers);
+        var askOrder = Ask(Wants(DocumentViews.Layers), DocumentReaders.LayerOrder);
+        var askXfa = Ask(first, DocumentReaders.Xfa);
+        var askPrefs = Ask(first, DocumentReaders.ViewerPrefs);
+        var askTitle = Ask(wantTitle && Wants(DocumentViews.Metadata), DocumentReaders.Title);
+        var askSuspects = Ask(first, DocumentReaders.SuspectWords);
+
+        var labels = askLabels is null ? previous!.Labels : Take(askLabels, "page labels", null);
+        // Comments, attachments, signature stamps and links from one reader (each part failing alone, logged).
+        var marks = askMarks is null
+            ? new PageAnnotations(previous!.Annotations, previous.Attachments, previous.SignatureStamps, previous.Links)
+            : Take(askMarks, "page annotations", new PageAnnotations([], [], [], []));
+        var layers = askLayers is null ? previous!.Layers : Take(askLayers, "layers", []);
+        var order = askOrder is null ? previous!.LayerOrder : layers.Count > 0 ? Take(askOrder, "layer order", []) : [];
         // A repaired file's signatures are never presented as checked against the repaired bytes.
-        var sigs = Try<IReadOnlyList<SignatureInfo>?>("signatures", ["/ByteRange"], d => Signatures.Verify(d, pw, online, session.RepairedLength), null, []);
-        var xfa = first ? Try<(bool, bool)?>("XFA", ["/XFA"], d => FormEditor.HasXfa(d, pw), null, (false, false)) : null;
-        var prefs = first
-            ? Try<ViewerPrefs?>("opening settings", ["/PageMode", "/PageLayout", "/ViewerPreferences", "/OpenAction"], d => DocumentFeatures.ReadViewerPrefs(d, pw), null,
-                new ViewerPrefs(null, null, null, false))
-            : null;
-        // The title is shown only when the document asks for it (DisplayDocTitle): not read (a whole parse) for one that doesn't.
-        var title = wantTitle && (!first || prefs is { DisplayDocTitle: true }) ? Try<string?>("title", ["/Title"], d => PageEditor.ReadMetadata(d, pw).Title, null, "") : null;
+        IReadOnlyList<SignatureInfo>? sigs = [];
+        if (session.MayContain("/ByteRange"))
+        {
+            try
+            {
+                sigs = Signatures.Verify(session.Data, pw, online, session.RepairedLength);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Write($"Reading signatures failed: {ex.Message}");
+                sigs = null;
+            }
+        }
+        (bool, bool)? xfa = askXfa is null ? null : Take<(bool, bool)?>(Nullable(askXfa), "XFA", null);
+        var prefs = askPrefs is null ? null : Take<ViewerPrefs?>(askPrefs!, "opening settings", null);
+        var title = !wantTitle ? null : askTitle is null ? previous!.Title : Take(askTitle, "title", null);
         // A file recognized by Batch or a scan (or Recognize Text, then saved) with suspect words left: they can be reviewed.
-        var suspects = first && Try("suspect words", [TextLayer.FontPrefix], d => TextLayer.HasSuspectWords(d, pw), false, false);
+        var suspects = askSuspects is not null && Take(askSuspects, "suspect words", false);
         return new ReviewInfo(labels, marks.Comments, marks.Attachments, layers, order, sigs, xfa, prefs, title, marks.SignatureStamps, marks.Links, suspects);
+
+        static async Task<(bool, bool)?> Nullable(Task<(bool HasXfa, bool XfaOnly)> task) => await task;
     }
 
     /// <summary>Honors the document's opening settings (only for files without a remembered position).</summary>
@@ -702,7 +741,7 @@ public partial class DocumentTab
         {
             foreach (var (page, rects) in parts) d = Annotations.AddTextMarkup(d, pw, page, kind, rects, color, null, author);
             return d;
-        }, contentOnly: true);
+        }, change: DocumentChange.Annotations(parts.Select(p => p.Item1)));
         if (ok) Viewer.ClearSelection();
         return ok;
     }
@@ -726,7 +765,7 @@ public partial class DocumentTab
         y = Math.Clamp(y, 0, Math.Max(0, g.Height - 20));
         var author = Author;
         var note = text;
-        var ok = await RunEdit(Strings.Review_AddNoteTitle, (d, pw) => Annotations.AddNote(d, pw, page, x, y, note, author), contentOnly: true);
+        var ok = await RunEdit(Strings.Review_AddNoteTitle, (d, pw) => Annotations.AddNote(d, pw, page, x, y, note, author), change: DocumentChange.Annotation(page));
         if (ok && Viewer.Tool == ViewerTool.AddNote) Viewer.Tool = ViewerTool.Hand; // one note per click, like other editors
         return ok;
     }
@@ -759,7 +798,7 @@ public partial class DocumentTab
         }
         if (newText == a.Contents) return false;
         var text = newText;
-        return await RunEdit(Strings.Review_EditComment, (d, pw) => Annotations.SetContents(d, pw, a.Id, text), contentOnly: true);
+        return await RunEdit(Strings.Review_EditComment, (d, pw) => Annotations.SetContents(d, pw, a.Id, text), change: DocumentChange.Annotations(null));
     }
 
     public async Task<bool> DeleteComment(AnnotationInfo a)
@@ -769,7 +808,7 @@ public partial class DocumentTab
         var head = Annotations.GroupHead(a, _annotations);
         var replies = _annotations.Count(x => x.ReplyTo == head.Id && !x.Grouped); // a group's members go as part of it
         return await RunEdit(replies > 0 ? Loc.Plural(replies, Strings.Review_UndoDeleteReplies_One, Strings.Review_UndoDeleteReplies_Many) : Strings.Review_UndoDeleteComment,
-            (d, pw) => Annotations.Delete(d, pw, head.Id), contentOnly: true);
+            (d, pw) => Annotations.Delete(d, pw, head.Id), change: DocumentChange.Annotations(null));
     }
 
     /// <summary>The comment Reply to Comment answers: the one chosen in the Comments pane (a group by its head).</summary>
@@ -802,7 +841,7 @@ public partial class DocumentTab
         if (text.Length == 0) return false;
         var author = Author;
         var reply = text;
-        return await RunEdit(Strings.Review_ReplyTitle, (d, pw) => Annotations.AddReply(d, pw, a.Id, reply, author), contentOnly: true);
+        return await RunEdit(Strings.Review_ReplyTitle, (d, pw) => Annotations.AddReply(d, pw, a.Id, reply, author), change: DocumentChange.Annotations(null));
     }
 
     // ───────────────────────────── Attachments ─────────────────────────────
@@ -982,7 +1021,7 @@ public partial class DocumentTab
         }
         var name = Path.GetFileName(path);
         var modified = File.GetLastWriteTime(path);
-        var ok = await RunEdit(Loc.Format(Strings.Review_UndoAttach, name), (d, pw) => Attachments.Add(d, pw, name, bytes, description, modified), contentOnly: true);
+        var ok = await RunEdit(Loc.Format(Strings.Review_UndoAttach, name), (d, pw) => Attachments.Add(d, pw, name, bytes, description, modified), change: DocumentChange.DocumentAttachments);
         if (ok) ShowPane(NavPaneKind.Attachments);
         return ok;
     }
@@ -990,7 +1029,7 @@ public partial class DocumentTab
     public async Task<bool> RemoveAttachment(AttachmentInfo a)
     {
         if (!ReviewIsCurrent()) return false;
-        return await RunEdit(Loc.Format(Strings.Review_UndoRemoveAttachment, a.FileName), (d, pw) => Attachments.Remove(d, pw, a.Key), contentOnly: true);
+        return await RunEdit(Loc.Format(Strings.Review_UndoRemoveAttachment, a.FileName), (d, pw) => Attachments.Remove(d, pw, a.Key), change: DocumentChange.AttachmentRemoved);
     }
 
     private static string SafeFileName(string name)
@@ -1104,7 +1143,7 @@ public partial class DocumentTab
         var old = _viewEngine;
         if (old is null && engine is null) return;
         _viewEngine = engine;
-        Viewer.SetEngine(ViewEngine, _scheduler, keepPosition: true, contentOnly: true);
+        Viewer.SetEngine(ViewEngine, _scheduler, keepPosition: true, ContentRefresh.For(DocumentChange.Layers)); // other layers: every page draws anew
         RebuildThumbs();
         if (IsOrganizing) Organizer.Load(Session.Engine, Organizer.SelectedPages, Viewer.CurrentPage);
         if (old is not null) RetireEngine(old);
@@ -1143,7 +1182,7 @@ public partial class DocumentTab
         var visibility = _layers.Where(l => _layerChoice.ContainsKey(l.Name)).ToDictionary(l => l.Id, l => _layerChoice[l.Name]);
         var choice = new Dictionary<string, bool>(_layerChoice);
         _layerChoice.Clear(); // the saved defaults are what shows now
-        if (!await RunEdit(Strings.Review_UndoLayerVisibility, (d, pw) => Layers.SetDefaultVisibility(d, pw, visibility)))
+        if (!await RunEdit(Strings.Review_UndoLayerVisibility, (d, pw) => Layers.SetDefaultVisibility(d, pw, visibility), change: DocumentChange.Layers))
         {
             foreach (var (k, v) in choice) _layerChoice[k] = v;
             return;

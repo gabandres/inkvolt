@@ -58,7 +58,7 @@ public partial class DocumentTab
             // At the top right of the page, clear of most text; the note's icon is 20 pt.
             double x = Math.Max(0, g.Width - 44), y = 16;
             var (author, text, page) = (Author, AiAnswerExport.CommentText(e), commentPage);
-            var ok = await RunEdit(Strings.TabAi_SaveCommentUndo, (d, pw) => Annotations.AddNote(d, pw, page, x, y, text, author, new AnnotColor(0.55, 0.75, 1)), contentOnly: true);
+            var ok = await RunEdit(Strings.TabAi_SaveCommentUndo, (d, pw) => Annotations.AddNote(d, pw, page, x, y, text, author, new AnnotColor(0.55, 0.75, 1)), change: DocumentChange.Annotation(page));
             if (ok)
             {
                 ActiveView.GoToPage(page);

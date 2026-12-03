@@ -63,6 +63,23 @@ public sealed class ThumbItem(int index, double width, double height, Action<Thu
     /// <summary>The render failed: ask again the next time a list item binds to it (no immediate retry loop).</summary>
     public void MarkFailed() => _requested = false;
 
+    /// <summary>
+    /// The document changed: a page <paramref name="drawnAnew"/> asks for its picture again and shows the old one until the
+    /// new one lands; one without a picture (never shown, or its render cancelled) asks again when a list item binds to it.
+    /// </summary>
+    public void Refresh(bool drawnAnew)
+    {
+        if (_image is null)
+        {
+            _requested = false;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Image))); // a list item showing it asks again
+            return;
+        }
+        if (!drawnAnew) return;
+        _requested = true;
+        request(this);
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -105,6 +122,8 @@ public partial class DocumentTab : UserControl, IDisposable
     private readonly FormValueQueue _formQueue = new();
     private bool _formSaving;
     private int _annotationLoad;
+    private object? _annotationsData; // the content (DocumentSession.ContentKey) the fields and Fill & Sign items were read from
+    private object? _viewsContent;    // the content the tab's views follow (OnContentChanged)
     private bool _formBarDismissed;
     private NavPaneKind _paneBeforeOrganize;
 
@@ -167,6 +186,9 @@ public partial class DocumentTab : UserControl, IDisposable
         Viewer.InvertColors = settings.DarkPages;
 
         Viewer.SetEngine(session.Engine, _scheduler, keepPosition: false);
+        _viewsContent = session.ContentKey;
+        Viewer.PageSizesChanged += (_, _) => RebuildThumbs(); // a size taken from before an edit turned out different
+        session.Shown = () => ActiveView.Shown(); // an edit's pages on screen are checked before it is shown
         RebuildThumbs();
         RestoreViewState();
         Viewer.FieldEdited += (_, e) =>
@@ -497,29 +519,33 @@ public partial class DocumentTab : UserControl, IDisposable
     {
         if (!Session.IsPdf) return;
         var ticket = ++_annotationLoad;
-        var session = Session;
-        var pw = Session.Password;
+        var content = Session.ContentKey;
         IReadOnlyList<FormWidget> widgets = [];
         IReadOnlyList<TextStamp> stamps = [];
         IReadOnlyList<int>? rotations = null;
+        // One read of the content for these and the other views' readers (a file without fields or annotations: none).
+        var reads = DocumentReads.For(Session);
+        var (readWidgets, readStamps, readRotations) =
+            (reads.ReadAsync(DocumentReaders.Widgets), reads.ReadAsync(DocumentReaders.TextStamps), reads.ReadAsync(DocumentReaders.PageRotations));
         try
         {
-            (widgets, stamps, rotations) = await Task.Run(() =>
-            {
-                // A huge file opened in place without fields or annotations isn't read for them.
-                if (!session.MayContain("/AcroForm") && !session.MayContain("/Annots")) return ([], [], null);
-                var data = session.Data;
-                var w = FormEditor.Read(data, pw);
-                var s = TextStamps.Read(data, pw);
-                // Field editors on turned pages follow the page's /Rotate (only needed when there are fields).
-                return (w, s, w.Count > 0 ? ReadRotations(data, pw) : null);
-            });
+            (widgets, stamps) = (await readWidgets, await readStamps);
         }
         catch (Exception ex)
         {
             Log.Write($"Reading form fields failed: {ex.Message}");
         }
+        try
+        {
+            // Field editors on turned pages follow the page's /Rotate (only needed when there are fields).
+            if (widgets.Count > 0) rotations = await readRotations;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Write($"Reading page rotations failed: {ex.Message}");
+        }
         if (ticket != _annotationLoad || _disposed) return;
+        _annotationsData = content;
         Viewer.SetPageRotations(rotations);
         Viewer.SetFormWidgets(widgets);
         FormWidgets = widgets;
@@ -530,23 +556,6 @@ public partial class DocumentTab : UserControl, IDisposable
         FormBar.Visibility = fields > 0 && !_formBarDismissed && !IsDesigningForm ? Visibility.Visible : Visibility.Collapsed;
         FormBarText.Text = Loc.Plural(fields, Strings.Tab_FormBar_One, Strings.Tab_FormBar_Many, Cmd.Tip(Strings.Common_Save, Cmd.Save));
         RaiseState();
-    }
-
-    /// <summary>Each page's /Rotate, or null if the document can't be read that way.</summary>
-    private static int[]? ReadRotations(byte[] data, string? password)
-    {
-        try
-        {
-            using var doc = PdfObj.Read(data, password, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
-            var rotations = new int[doc.PageCount];
-            for (var i = 0; i < rotations.Length; i++) rotations[i] = doc.Pages[i].Rotate;
-            return rotations;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            Log.Write($"Reading page rotations failed: {ex.Message}");
-            return null;
-        }
     }
 
     /// <summary>Dev scripts (<c>slowfill</c>): how much longer each batch of field values takes, as on a PC under load.</summary>
@@ -572,11 +581,12 @@ public partial class DocumentTab : UserControl, IDisposable
                 FormFillResult? fill = null;
                 var host = FormHost;
                 // No veil: it would swallow the click on the next field, and the keys typed after it, however long this takes.
-                var outcome = await TryEdit(label, (d, pw) =>
+                // The fill says which pages' widgets it wrote: only those are drawn again.
+                var outcome = await TryEdit(EditRequest.Saying(label, (d, pw) =>
                 {
                     if (DevFillDelayMs > 0) Thread.Sleep(DevFillDelayMs);
-                    return (fill = FormEditor.Fill(d, pw, batch, host)).Data;
-                }, quiet: true, contentOnly: true, veil: false);
+                    return (fill = FormEditor.Fill(d, pw, batch, host)).Edited;
+                }), quiet: true, veil: false);
                 if (fill is not null && outcome is EditOutcome.Done or EditOutcome.NoChange) ReportFormScripts(batch, fill);
                 switch (_formQueue.Finished(batch, outcome))
                 {
@@ -631,11 +641,12 @@ public partial class DocumentTab : UserControl, IDisposable
                     if (_disposed) return;
                 }
                 var outcome = e.ReplaceId is { } id && e.Text.Length == 0 && e.Kind == StampKind.Text
-                    ? await TryEdit(Strings.Tab_EditRemoveText, (d, pw) => TextStamps.Remove(d, pw, id), contentOnly: true)
+                    ? await TryEdit(Strings.Tab_EditRemoveText, (d, pw) => TextStamps.Remove(d, pw, id), change: DocumentChange.Annotations(null))
                     : e.ReplaceId is { } markId && e.Kind != StampKind.Text
-                        ? await TryEdit(e.Kind == StampKind.Check ? Strings.Tab_EditRemoveCheck : Strings.Tab_EditRemoveCross, (d, pw) => TextStamps.Remove(d, pw, markId), contentOnly: true)
+                        ? await TryEdit(e.Kind == StampKind.Check ? Strings.Tab_EditRemoveCheck : Strings.Tab_EditRemoveCross, (d, pw) => TextStamps.Remove(d, pw, markId), change: DocumentChange.Annotations(null))
                         : await TryEdit(e.Kind switch { StampKind.Check => Strings.Tab_EditAddCheck, StampKind.Cross => Strings.Tab_EditAddCross, _ => e.ReplaceId is null ? Strings.Tab_EditAddText : Strings.Tab_EditEditText },
-                            (d, pw) => TextStamps.Put(d, pw, e.PageIndex, e.Rect, e.Kind, e.Text, e.FontSize, e.ReplaceId), quiet: e.Kind == StampKind.Text, contentOnly: true);
+                            (d, pw) => TextStamps.Put(d, pw, e.PageIndex, e.Rect, e.Kind, e.Text, e.FontSize, e.ReplaceId), quiet: e.Kind == StampKind.Text,
+                            change: e.ReplaceId is null ? DocumentChange.Annotation(e.PageIndex) : DocumentChange.Annotations(null));
                 if (outcome != EditOutcome.Busy || _disposed) return;
             }
         }
@@ -796,9 +807,10 @@ public partial class DocumentTab : UserControl, IDisposable
 
     /// <summary>Runs a page edit off the UI thread and commits it as one undo step. True when it was committed.</summary>
     /// <param name="newPasswords">The edit changes the protection (protect, unprotect): the passwords that open the result.</param>
-    public async Task<bool> RunEdit(string label, Func<byte[], string?, byte[]> edit, int? goToPage = null, bool quiet = false, bool contentOnly = false,
+    /// <param name="change">What the edit changes, as its Core module declares it (<see cref="DocumentChange"/>); null: everything.</param>
+    public async Task<bool> RunEdit(string label, Func<byte[], string?, byte[]> edit, int? goToPage = null, bool quiet = false, DocumentChange? change = null,
         bool signaturesWarned = false, (string? Password, string? OpenPassword)? newPasswords = null) =>
-        await TryEdit(label, edit, goToPage, quiet, contentOnly, signaturesWarned, newPasswords: newPasswords) is EditOutcome.Done or EditOutcome.NoChange;
+        await TryEdit(label, edit, goToPage, quiet, change, signaturesWarned, newPasswords: newPasswords) is EditOutcome.Done or EditOutcome.NoChange;
 
     /// <summary>
     /// <see cref="RunEdit"/> that says why nothing was committed: <see cref="EditOutcome.NoChange"/> (the edit returned the
@@ -812,9 +824,16 @@ public partial class DocumentTab : UserControl, IDisposable
     /// <param name="newPasswords">The edit changes the protection (protect, unprotect): the passwords that open the result.</param>
     /// <param name="veil">Cover the tab with a progress veil if the edit takes long. Off for quick annotation edits made while
     /// drawing: the next stroke must reach the page (it waits for this edit, the tab stays busy meanwhile).</param>
-    public async Task<EditOutcome> TryEdit(string label, Func<byte[], string?, byte[]> edit, int? goToPage = null, bool quiet = false, bool contentOnly = false,
-        bool signaturesWarned = false, bool veil = true, (string? Password, string? OpenPassword)? newPasswords = null)
+    /// <param name="change">What the edit changes, as its Core module declares it (<see cref="DocumentChange"/>); null: everything.</param>
+    public Task<EditOutcome> TryEdit(string label, Func<byte[], string?, byte[]> edit, int? goToPage = null, bool quiet = false, DocumentChange? change = null,
+        bool signaturesWarned = false, bool veil = true, (string? Password, string? OpenPassword)? newPasswords = null) =>
+        TryEdit(new EditRequest(label, edit) { Change = change ?? DocumentChange.Everything, SignaturesWarned = signaturesWarned, NewPasswords = newPasswords },
+            goToPage, quiet, veil);
+
+    /// <summary><see cref="TryEdit(string, Func{byte[], string?, byte[]}, int?, bool, DocumentChange?, bool, bool, ValueTuple{string?, string?}?)"/> of a request made by the caller.</summary>
+    public async Task<EditOutcome> TryEdit(EditRequest request, int? goToPage = null, bool quiet = false, bool veil = true)
     {
+        var label = request.Label;
         if (!Session.IsPdf)
         {
             Prompt.Info(Window.GetWindow(this), Strings.Tab_EditPdfOnlyTitle, Strings.Tab_EditPdfOnlyBody);
@@ -829,7 +848,6 @@ public partial class DocumentTab : UserControl, IDisposable
         var writing = false;
         try
         {
-            var request = new EditRequest(label, edit) { ContentOnly = contentOnly, SignaturesWarned = signaturesWarned, NewPasswords = newPasswords };
             var result = await Session.EditAsync(request, EditPrompts, () =>
             {
                 if (veil) work = BeginBusy(Loc.Format(Strings.Tab_EditWorking, label));
@@ -872,30 +890,27 @@ public partial class DocumentTab : UserControl, IDisposable
         }
     }
 
-    public void Undo()
-    {
-        if (!Session.CanUndo) return;
-        Step(Session.Undo, Session.UndoLabel, Strings.Tab_UndoDone, Strings.Tab_UndoFailed);
-    }
+    public Task Undo() => Session.CanUndo ? Step(Session.UndoAsync, Session.UndoLabel, Strings.Tab_UndoDone, Strings.Tab_UndoFailed) : Task.CompletedTask;
 
-    public void Redo()
-    {
-        if (!Session.CanRedo) return;
-        Step(Session.Redo, Session.RedoLabel, Strings.Tab_RedoDone, Strings.Tab_RedoFailed);
-    }
+    public Task Redo() => Session.CanRedo ? Step(Session.RedoAsync, Session.RedoLabel, Strings.Tab_RedoDone, Strings.Tab_RedoFailed) : Task.CompletedTask;
 
+    /// <summary>
+    /// Undo or redo: the step's engine opens off the UI thread while the tab is held (an edit started meanwhile waits), then
+    /// the content is swapped in.
+    /// </summary>
     /// <param name="done">"Undo: {0}", {0} the step's label.</param>
     /// <param name="failed">"Undo didn't work".</param>
-    private void Step(Action action, string? label, string done, string failed)
+    private async Task Step(Func<Task<bool>> action, string? label, string done, string failed)
     {
+        if (IsBusy || _disposed) return;
+        using var hold = BeginBusy(null);
         try
         {
-            action();
-            Notify(Loc.Format(done, label));
+            if (await action() && !_disposed) Notify(Loc.Format(done, label));
         }
         catch (Exception ex) when (ex is InvalidOperationException or MuPDFCore.MuPDFException)
         {
-            Prompt.Error(Window.GetWindow(this), failed, ex.Message);
+            if (!_disposed) Prompt.Error(Window.GetWindow(this), failed, ex.Message);
         }
     }
 
@@ -976,25 +991,52 @@ public partial class DocumentTab : UserControl, IDisposable
         Viewer.ShowHit(null);
         FindStatus.Text = SearchStatus.Text = "";
 
+        // What the change made stale (ContentRefresh): each view reloads that and keeps the rest, following the content.
+        var refresh = e.Refresh;
         // After undo/redo the same positions may hold different pages (e.g. undoing a Move): don't carry the selection over.
         int[] organizerSelection = IsOrganizing && !e.SteppedHistory && Organizer.PageCount == Session.Engine.PageCount ? Organizer.SelectedPages : [];
         _scheduler.Clear();
-        // A form value or Fill & Sign edit leaves the pages as they were: keep the open field editor (typing continues).
-        Viewer.SetEngine(Session.Engine, _scheduler, keepPosition: true, contentOnly: e.ContentOnly);
-        DropViewEngine(); // made from the old bytes; chosen layers are re-applied once they are re-read
-        RebuildThumbs();
-        LoadOutline();
+        // An edit that leaves the pages as they were keeps the open field editor (typing continues).
+        // Pictures drawn with chosen layers (the view engine) aren't the document's: every page is drawn again.
+        var drawn = _viewEngine is null ? refresh : refresh with { What = refresh.What | DocumentViews.PagePictures | DocumentViews.PageText, Pages = null };
+        Viewer.SetEngine(Session.Engine, _scheduler, keepPosition: true, drawn);
+        DropViewEngine(); // made from the old bytes; chosen layers are applied again once the review panes are read
+        RefreshThumbs(drawn);
+        // A view read from the content before, which the change left as it was, is the new content's too; one still being
+        // read (or never read) is read again.
+        var before = _viewsContent;
+        _viewsContent = Session.ContentKey;
+        if (!refresh.Has(DocumentViews.Outline) && before is not null && ReferenceEquals(_bookmarksFrom, before)) _bookmarksFrom = Session.Data;
+        else LoadOutline();
         if (IsOrganizing) Organizer.Load(Session.Engine, organizerSelection, organizerSelection.FirstOrDefault(Viewer.CurrentPage));
-        _ = LoadAnnotationsAsync();
-        _ = LoadReviewAsync();
-        _ = LoadFormDesignAsync();
-        ReloadEditContent();
+        if (refresh.Has(DocumentViews.Fields) || !ReferenceEquals(_annotationsData, before)) _ = LoadAnnotationsAsync();
+        else _annotationsData = _viewsContent;
+        _ = LoadReviewAsync(refresh, before);
+        if (!refresh.Has(DocumentViews.FormDesign) && before is not null && ReferenceEquals(_designData, before)) _designData = Session.Data;
+        else _ = LoadFormDesignAsync();
+        if (refresh.Has(DocumentViews.PageObjects)) ReloadEditContent();
         UpdateRedactBar();
         if (e.Change == ContentChange.Reload) ShowRepairBar(); // the file read again may be sound now, or damaged
         RaiseState();
     }
 
     // ───────────────────────────── Thumbnails ─────────────────────────────
+
+    /// <summary>
+    /// After a change: the thumbnails of the pages it drew anew render again (each keeping its old picture until then);
+    /// the others stay. Pages laid out anew (or another count): built again.
+    /// </summary>
+    private void RefreshThumbs(Refresh refresh)
+    {
+        if (refresh.Has(DocumentViews.PageLayout) || _thumbs.Count != ViewEngine.PageCount)
+        {
+            RebuildThumbs();
+            return;
+        }
+        _thumbGeneration++; // a picture of the content before, still coming, is dropped
+        var redraw = refresh.Has(DocumentViews.PagePictures);
+        foreach (var item in _thumbs) item.Refresh(redraw && refresh.Touches(item.Index));
+    }
 
     private void RebuildThumbs()
     {
@@ -1034,6 +1076,7 @@ public partial class DocumentTab : UserControl, IDisposable
                     return;
                 }
                 item.Image = bmp;
+                _thumbsWithImages.Remove(item); // drawn anew after a change: once in the list
                 // Keep the most recently rendered thumbnails; older ones re-render if scrolled back into view.
                 _thumbsWithImages.AddLast(item);
                 while (_thumbsWithImages.Count > MaxThumbImages)

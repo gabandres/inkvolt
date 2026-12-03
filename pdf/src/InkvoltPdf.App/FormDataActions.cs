@@ -56,7 +56,7 @@ internal static class FormDataActions
         {
             result = FormDataFiles.Import(d, pw, file);
             return result.Data;
-        }, contentOnly: true, quiet: true);
+        }, change: DocumentChange.FieldValues(), quiet: true);
         if (result is null || outcome is not (EditOutcome.Done or EditOutcome.NoChange)) return;
         Log.Write($"Import form data from {Log.Name(path)}: {result.Filled} filled, {result.Rejected.Count} refused, {result.Unknown.Count} unknown");
         var summary = Loc.Plural(result.Filled, Strings.FormData_Filled_One, Strings.FormData_Filled_Many);
@@ -80,7 +80,7 @@ internal static class FormDataActions
         if (!tab.Session.IsPdf || !await tab.SettleAsync()) return;
         if (!await HasDataFieldsAsync(host, tab, tab.Session.Data, tab.Session.Password)) return;
         if (!Prompt.Confirm(host, Strings.FormData_ResetTitle, Strings.FormData_ResetBody, Strings.Common_Reset)) return;
-        var outcome = await tab.TryEdit(PdfStrings.Form_UndoResetForm, (d, pw) => FormEditor.ResetForm(d, pw), contentOnly: true, quiet: true);
+        var outcome = await tab.TryEdit(PdfStrings.Form_UndoResetForm, (d, pw) => FormEditor.ResetForm(d, pw), change: DocumentChange.FieldValues(), quiet: true);
         Log.Write($"Reset form: {outcome}");
         if (outcome is EditOutcome.Done or EditOutcome.NoChange) host.ShowStatus(Strings.FormData_ResetDone);
     }

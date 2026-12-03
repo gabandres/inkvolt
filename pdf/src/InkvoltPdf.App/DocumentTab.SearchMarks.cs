@@ -60,7 +60,7 @@ public partial class DocumentTab
             var r = SearchMarks.Apply(d, pw, hits, kind, author);
             result = r;
             return r.Data;
-        }, contentOnly: true);
+        }, change: DocumentChange.Annotations(hits.Select(h => h.Page)));
         if (result is not { Count: var done }) return;
         if (outcome == EditOutcome.NoChange) Notify(Strings.Marks_AllMarkedAlready);
         else if (outcome == EditOutcome.Done && (done.Limited > 0 || done.PagesNotAllRead > 0))

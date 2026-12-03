@@ -35,6 +35,12 @@ public static class TextStamps
     public static IReadOnlyList<TextStamp> Read(byte[] data, string? password)
     {
         using var doc = Open(data, password, PdfDocumentOpenMode.Import);
+        return Read(doc);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static IReadOnlyList<TextStamp> Read(PdfDocument doc)
+    {
         var list = new List<TextStamp>();
         for (var p = 0; p < doc.PageCount; p++)
         {

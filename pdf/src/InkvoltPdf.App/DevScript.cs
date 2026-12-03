@@ -235,8 +235,8 @@ internal static class DevScript
             case "select": tab!.SelectPages(arg.Split(',').Select(s => int.Parse(s) - 1)); break;
             case "rotate": await Organize.RotateSelected(tab!, int.Parse(arg)); break;
             case "delete": await Organize.DeleteSelected(tab!); break;
-            case "undo": tab!.Undo(); break;
-            case "redo": tab!.Redo(); break;
+            case "undo": await tab!.Undo(); break;
+            case "redo": await tab!.Redo(); break;
             case "scroll": tab!.ActiveView.ScrollToVerticalOffset(tab.ActiveView.VerticalOffset + double.Parse(arg)); break;
             case "scrollbench": log.Add(await ScrollBench(window, arg)); break;
             case "findworkers": log.Add(FindWorkersCheck(tab!, arg)); break;

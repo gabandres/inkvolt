@@ -142,8 +142,27 @@ public sealed class InPlaceTests : IDisposable
             Assert.True(session.MayContain("/Annots"));
             Assert.NotEmpty(Annotations.Read(session.Data, null));
         }
+        // Bytes held in memory are scanned too (once per content), so a reader of a file without the name is skipped as well.
         using (var session = DocumentSession.FromBytes(TestPdf.Make(1), "x.pdf"))
-            Assert.True(session.MayContain("/Annots")); // not in place: always read
+        {
+            Assert.False(session.MayContain("/Annots"));
+            session.Commit(Annotations.AddNote(session.Data, null, 0, 50, 50, "Hi", "Me"), "Add note");
+            Assert.True(session.MayContain("/Annots")); // the new content's names
+            Assert.NotEmpty(Annotations.Read(session.Data, null));
+        }
+    }
+
+    [Fact]
+    public void TheNameScanReadsEscapedNamesAsTheyMean()
+    {
+        // "/Ann#6Fts" is /Annots to every reader: a name written with #xx escapes is never taken for one that isn't there.
+        var bytes = Encoding.ASCII.GetBytes("%PDF-1.7\n1 0 obj << /Ann#6Fts [] /Arial#20Bold 1 /#50ageLabels 2 >> endobj\n");
+        var names = PdfNames.Scan(bytes, DocumentSession.ScannedNames);
+        Assert.Equal(["/Annots", "/PageLabels"], names.Order());
+        Assert.Equal(names, PdfNames.Scan(Write("escaped.pdf", bytes), DocumentSession.ScannedNames));
+        Assert.False(PdfNames.MayContain(names, "/AcroForm"));
+        Assert.True(PdfNames.MayContain(PdfNames.Scan("/ObjStm"u8, DocumentSession.ScannedNames), "/AcroForm"));
+        Assert.False(PdfNames.MayContain(PdfNames.Scan("/ObjStm"u8, DocumentSession.ScannedNames), "/Encrypt"));
     }
 
     [Fact]

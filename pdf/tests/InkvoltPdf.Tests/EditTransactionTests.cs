@@ -93,7 +93,39 @@ public class EditTransactionTests
     }
 
     [Fact]
-    public async Task ContentOnlyEditsSaySoAndUnchangedBytesMakeNoStep()
+    public async Task UndoAndRedoOpenTheStepsEngineOffTheCallingThreadAndWaitForAnEditInFlight()
+    {
+        using var session = DocumentSession.FromBytes(TestPdf.Make(2), "t.pdf");
+        var prompts = new ScriptedPrompts();
+        var edit = await session.EditAsync(Rotate(), prompts);
+        var changes = new List<ContentChange>();
+        session.ContentChanged += (_, e) => changes.Add(e.Change);
+
+        // An edit still running holds the document: undo and redo do nothing meanwhile.
+        using var gate = new ManualResetEventSlim();
+        var running = session.EditAsync(new EditRequest("Slow", (d, _) =>
+        {
+            gate.Wait();
+            return d;
+        }), prompts);
+        Assert.False(await session.UndoAsync());
+        gate.Set();
+        Assert.Equal(EditOutcome.NoChange, (await running).Outcome);
+
+        Assert.True(await session.UndoAsync());
+        Assert.False(session.IsEditing);
+        Assert.False(Landscape(session));
+        Assert.Equal("Rotate", session.RedoLabel);
+
+        Assert.True(await session.RedoAsync());
+        Assert.True(Landscape(session));
+        Assert.Equal(edit.StepId, session.UndoStepId);
+        Assert.False(await session.RedoAsync()); // nothing left to redo
+        Assert.Equal([ContentChange.Undo, ContentChange.Redo], changes);
+    }
+
+    [Fact]
+    public async Task EditsSayWhatTheyChangedAndUnchangedBytesMakeNoStep()
     {
         var form = Core2Pdf.Form(["<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [72 600 472 630] /DA (/Helv 12 Tf 0 g) /P 3 0 R >>"]);
         using var session = DocumentSession.FromBytes(form, "f.pdf");
@@ -101,12 +133,20 @@ public class EditTransactionTests
         session.ContentChanged += (_, e) => args.Add(e);
         var prompts = new ScriptedPrompts();
 
-        var fill = new EditRequest("Fill form field", (d, pw) => FormEditor.Fill(d, pw, new Dictionary<string, string> { ["name"] = "Ada" }).Data) { ContentOnly = true };
+        var fill = new EditRequest("Fill form field", (d, pw) => FormEditor.Fill(d, pw, new Dictionary<string, string> { ["name"] = "Ada" }).Data)
+            { Change = DocumentChange.FieldValues([0]) };
         Assert.Equal(EditOutcome.Done, (await session.EditAsync(fill, prompts)).Outcome);
-        Assert.True(Assert.Single(args).ContentOnly);
+        Assert.True(Assert.Single(args).SamePages);
+        Assert.Equal(DocumentChange.FieldValues([0]), args[0].What);
         session.Undo();
-        Assert.False(args[1].ContentOnly); // undo replaces the pages
+        Assert.True(args[1].SamePages); // undoing a fill changes what the fill changed, no more
+        Assert.Equal(args[0].What, args[1].What);
         Assert.True(args[1].SteppedHistory);
+        await session.EditAsync(Rotate(), prompts);
+        Assert.False(args[2].SamePages); // an edit that doesn't say: everything
+        Assert.Same(DocumentChange.Everything, args[2].What);
+        session.Undo();
+        args.RemoveRange(2, 2);
 
         var depthBefore = session.UndoStepId;
         var same = await session.EditAsync(new EditRequest("Nothing", (d, _) => d), prompts);

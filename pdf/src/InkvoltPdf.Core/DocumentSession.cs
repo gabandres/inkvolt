@@ -17,7 +17,7 @@ public sealed partial class DocumentSession : IDisposable
 
     /// <summary>An undo/redo state: its bytes, and the passwords that open them (a protection change swaps them).</summary>
     /// <remarks><paramref name="Id"/> names the edit: it stays with the step through undo and redo.</remarks>
-    private readonly record struct Step(byte[] Data, string Label, int Version, string? Password, string? OpenPassword, long Id);
+    private readonly record struct Step(byte[] Data, string Label, int Version, string? Password, string? OpenPassword, long Id, DocumentChange Change);
 
     private readonly LinkedList<Step> _undo = new();
     private readonly Stack<Step> _redo = new();
@@ -103,26 +103,47 @@ public sealed partial class DocumentSession : IDisposable
     public bool IsInPlace => _inPlace is not null && Volatile.Read(ref _data) is null;
 
     /// <summary>
-    /// False only when the content is a file opened in place whose bytes never mention <paramref name="name"/> (one of
-    /// <see cref="ScannedNames"/>, e.g. "/Annots") and keep no compressed objects: a reader of that structure would find
-    /// nothing, so it needn't load and parse the file. True in every other case. Waits for the scan (a second or so on a
-    /// gigabyte) if it hasn't finished.
+    /// False only when the content's bytes never mention <paramref name="name"/> (one of <see cref="ScannedNames"/>, e.g.
+    /// "/Annots") and keep no compressed objects: a reader of that structure would find nothing, so it needn't parse the
+    /// file. True in every other case. Bytes held in memory are scanned once per content (tens of milliseconds for 50 MB:
+    /// call it off the UI thread); a file opened in place is scanned on a worker as it opens, and this waits for that scan
+    /// (a second or so on a gigabyte) if it hasn't finished.
     /// </summary>
     public bool MayContain(string name)
     {
         InPlaceFile? f;
-        lock (_dataGate) f = _inPlace;
-        if (f is null) return true;
+        byte[]? data;
+        lock (_dataGate) (f, data) = (_inPlace, _data);
+        if (f is null) return !IsPdf || data is null || PdfNames.MayContain(PdfNames.ScanOnce(data), name);
         try
         {
-            var names = f.Names.GetAwaiter().GetResult();
-            return names.Contains(name) || (name != "/Encrypt" && names.Contains("/ObjStm"));
+            return PdfNames.MayContain(f.Names.GetAwaiter().GetResult(), name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return true;
         }
     }
+    /// <summary><see cref="MayContain(string)"/> of the content <paramref name="key"/> (<see cref="ContentKey"/>), true once it is no longer the content.</summary>
+    internal bool MayContain(object key, string name)
+    {
+        if (key is byte[] data) return !IsPdf || PdfNames.MayContain(PdfNames.ScanOnce(data), name);
+        lock (_dataGate)
+            if (!ReferenceEquals(_inPlace, key)) return true;
+        return MayContain(name);
+    }
+
+    /// <summary>The bytes of the content <paramref name="key"/> (<see cref="ContentKey"/>).</summary>
+    /// <exception cref="IOException">A file opened in place changed on disk before it was read.</exception>
+    /// <exception cref="InvalidOperationException">The content is another one now (a file opened in place, replaced by an edit before it was read).</exception>
+    internal byte[] DataOf(object key)
+    {
+        if (key is byte[] data) return data;
+        lock (_dataGate)
+            if (!ReferenceEquals(_inPlace, key)) throw new InvalidOperationException(PdfStrings.Doc_CantRead);
+        return Data;
+    }
+
     /// <summary>The password the document was opened with; replaced by the permissions password once the user gives it for an edit.</summary>
     public string? Password { get; private set; }
     /// <summary>
@@ -269,40 +290,107 @@ public sealed partial class DocumentSession : IDisposable
     /// undo step: undoing it goes back to the old bytes and passwords.
     /// </summary>
     public void Commit(byte[] newData, string label, string? password, string? openPassword) =>
-        Commit(newData, label, password, openPassword, ContentChange.Edit);
+        Commit(newData, label, password, openPassword, DocumentChange.Everything);
 
+    /// <param name="engine">The engine already opened on <paramref name="newData"/> (on the edit's worker), or null to open it here.</param>
     /// <returns>The new undo step's id (<see cref="UndoStepId"/>).</returns>
-    private long Commit(byte[] newData, string label, string? password, string? openPassword, ContentChange change)
+    private long Commit(byte[] newData, string label, string? password, string? openPassword, DocumentChange change, PdfEngine? engine = null)
     {
-        var engine = PdfEngine.Open(newData, FileType, password);
+        engine ??= PdfEngine.Open(newData, FileType, password);
         var id = ++_lastStepId;
-        _undo.AddLast(new Step(Data, label, _version, Password, OpenPassword, id));
+        _undo.AddLast(new Step(Data, label, _version, Password, OpenPassword, id, change));
         TrimUndo();
         _redo.Clear();
         (Password, OpenPassword) = (password, openPassword);
-        Swap(newData, engine, _nextVersion++, change);
+        Swap(newData, engine, _nextVersion++, ContentChange.Edit, change);
         return id;
     }
 
     public void Undo()
     {
         if (_undo.Last is not { } node) return;
-        var step = node.Value;
-        var engine = PdfEngine.Open(step.Data, FileType, step.Password);
-        _undo.RemoveLast();
-        _redo.Push(step with { Data = Data, Version = _version, Password = Password, OpenPassword = OpenPassword });
-        (Password, OpenPassword) = (step.Password, step.OpenPassword);
-        Swap(step.Data, engine, step.Version, ContentChange.Undo);
+        ApplyUndo(node, PdfEngine.Open(node.Value.Data, FileType, node.Value.Password));
     }
 
     public void Redo()
     {
         if (!_redo.TryPeek(out var step)) return;
-        var engine = PdfEngine.Open(step.Data, FileType, step.Password);
+        ApplyRedo(step, PdfEngine.Open(step.Data, FileType, step.Password));
+    }
+
+    /// <summary>
+    /// <see cref="Undo"/> with the engine opened on a worker thread (its page sizes read there); the content is swapped
+    /// on the calling thread. Holds the document as an edit does meanwhile (<see cref="IsEditing"/>): false when another
+    /// edit held it, there was nothing to undo, or the document was closed meanwhile.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">MuPDF can't open the step's bytes (as <see cref="Undo"/>).</exception>
+    public async Task<bool> UndoAsync()
+    {
+        if (_undo.Last is not { } node || _editing || _disposed) return false;
+        var engine = await OpenHeld(node.Value);
+        if (engine is null || _undo.Last != node)
+        {
+            engine?.Dispose();
+            return false;
+        }
+        ApplyUndo(node, engine);
+        return true;
+    }
+
+    /// <summary><see cref="Redo"/> as <see cref="UndoAsync"/> does <see cref="Undo"/>.</summary>
+    public async Task<bool> RedoAsync()
+    {
+        if (!_redo.TryPeek(out var step) || _editing || _disposed) return false;
+        var engine = await OpenHeld(step);
+        if (engine is null || !_redo.TryPeek(out var still) || still.Id != step.Id || !ReferenceEquals(still.Data, step.Data))
+        {
+            engine?.Dispose();
+            return false;
+        }
+        ApplyRedo(step, engine);
+        return true;
+    }
+
+    /// <summary>Opens a step's engine on a worker while the document is held; null when it was closed meanwhile.</summary>
+    private async Task<PdfEngine?> OpenHeld(Step step)
+    {
+        _editing = true;
+        PageChecks.Prestart();
+        try
+        {
+            var sizes = step.Change.Has(DocumentParts.PageStructure) ? null : Engine; // the pages kept: their sizes too (each read again as it loads)
+            var shown = Shown?.Invoke();
+            var engine = await Task.Run(() =>
+            {
+                var opened = PdfEngine.Open(step.Data, FileType, step.Password, sizes);
+                if (shown is { } s) opened.CheckShown(s.Pages, step.Change, s.View); // checked while the step is swapped in
+                return opened;
+            });
+            if (!_disposed) return engine;
+            engine.Dispose();
+            return null;
+        }
+        finally
+        {
+            _editing = false;
+        }
+    }
+
+    private void ApplyUndo(LinkedListNode<Step> node, PdfEngine engine)
+    {
+        var step = node.Value;
+        _undo.Remove(node);
+        _redo.Push(step with { Data = Data, Version = _version, Password = Password, OpenPassword = OpenPassword });
+        (Password, OpenPassword) = (step.Password, step.OpenPassword);
+        Swap(step.Data, engine, step.Version, ContentChange.Undo, step.Change);
+    }
+
+    private void ApplyRedo(Step step, PdfEngine engine)
+    {
         _redo.Pop();
         _undo.AddLast(step with { Data = Data, Version = _version, Password = Password, OpenPassword = OpenPassword });
         (Password, OpenPassword) = (step.Password, step.OpenPassword);
-        Swap(step.Data, engine, step.Version, ContentChange.Redo);
+        Swap(step.Data, engine, step.Version, ContentChange.Redo, step.Change);
     }
 
     /// <summary>
@@ -313,6 +401,7 @@ public sealed partial class DocumentSession : IDisposable
     public void SaveAs(string path)
     {
         path = Path.GetFullPath(path);
+        WaitRetired(); // a replaced engine may still hold the file it read in place
         Write(path, ContentKey);
         MarkSaved(path, _version, Password);
     }
@@ -358,6 +447,7 @@ public sealed partial class DocumentSession : IDisposable
     {
         path = Path.GetFullPath(path);
         var (content, version, password) = (ContentKey, _version, Password);
+        await _retired; // a replaced engine may still hold the file it read in place
         await Task.Run(() => Write(path, content));
         MarkSaved(path, version, password);
     }
@@ -578,7 +668,7 @@ public sealed partial class DocumentSession : IDisposable
         RepairedLength = copy.RepairedLength;
         var version = _nextVersion++;
         _savedVersion = version;
-        Swap(copy.Data, copy.Engine, version, ContentChange.Reload, copy.InPlace);
+        Swap(copy.Data, copy.Engine, version, ContentChange.Reload, DocumentChange.Everything, copy.InPlace);
     }
 
     private static (long, DateTime)? DiskStamp(string path)
@@ -587,16 +677,42 @@ public sealed partial class DocumentSession : IDisposable
         return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
     }
 
-    private void Swap(byte[]? data, PdfEngine engine, int version, ContentChange change, InPlaceFile? inPlace = null)
+    private void Swap(byte[]? data, PdfEngine engine, int version, ContentChange change, DocumentChange what, InPlaceFile? inPlace = null)
     {
         var old = Engine;
         lock (_dataGate) (_data, _inPlace) = (data, inPlace);
         Engine = engine;
         _version = version;
-        ContentChanged?.Invoke(this, new ContentChangedEventArgs(change));
+        ContentChanged?.Invoke(this, new ContentChangedEventArgs(change, what));
         StateChanged?.Invoke(this, EventArgs.Empty);
-        old.Dispose();
+        Retire(old);
     }
+
+    private Task _retired = Task.CompletedTask;
+
+    /// <summary>
+    /// Disposes an engine replaced by another on a worker thread: its renders were cancelled by the content change's
+    /// handlers, but one still in MuPDF holds the engine until it stops, and the calling (UI) thread doesn't wait for it.
+    /// Saving waits for it (<see cref="WaitRetired"/>), since an engine reading a file in place holds that file.
+    /// </summary>
+    private void Retire(PdfEngine old)
+    {
+        var dispose = Task.Run(() =>
+        {
+            try
+            {
+                old.Dispose();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log?.Invoke($"Disposing a replaced engine failed: {ex.Message}");
+            }
+        });
+        _retired = _retired.IsCompleted ? dispose : Task.WhenAll(_retired, dispose);
+    }
+
+    /// <summary>Waits until every engine replaced so far is disposed (see <see cref="Retire"/>).</summary>
+    private void WaitRetired() => _retired.GetAwaiter().GetResult();
 
     private void TrimUndo()
     {
@@ -611,6 +727,7 @@ public sealed partial class DocumentSession : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        DocumentReads.Forget(this); // the bytes its reads hold go with it
         Engine.Dispose();
     }
 }

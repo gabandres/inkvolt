@@ -346,9 +346,9 @@ public partial class DocumentTab
         Viewer.SizeChanged += (_, _) => _reflowPos?.ViewerRelaid(Environment.TickCount64);
         Viewer.ZoomChanged += (_, _) => _reflowPos?.ViewerRelaid(Environment.TickCount64);
         // An edit, undo or reload while Reflow shows (a reload, a form value from a script): laid out again once idle.
-        Session.ContentChanged += (_, _) =>
+        Session.ContentChanged += (_, e) =>
         {
-            if (IsReflowing) _reflowStale = true;
+            if (IsReflowing && e.Refresh.Has(DocumentViews.PageText | DocumentViews.PageLayout)) _reflowStale = true;
         };
     }
 

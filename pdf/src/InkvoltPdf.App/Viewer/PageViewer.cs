@@ -131,8 +131,8 @@ public sealed partial class PageViewer : ScrollViewer
         _snapArea = null;
         _surface.InvalidateVisual();
     }
-    /// <summary>A (new) engine was attached (<see cref="SetEngine"/>); the argument is its contentOnly flag.</summary>
-    public event EventHandler<bool>? EngineChanged;
+    /// <summary>A (new) engine was attached (<see cref="SetEngine"/>); the argument is what it made stale.</summary>
+    public event EventHandler<Refresh>? EngineChanged;
 
     public PageViewer()
     {
@@ -313,45 +313,78 @@ public sealed partial class PageViewer : ScrollViewer
 
     /// <summary>
     /// Attaches a (new) engine. With <paramref name="keepPosition"/> the view stays on the same page and zoom.
-    /// <paramref name="contentOnly"/>: the edit only changed form field values or Fill &amp; Sign items (pages, their
-    /// order, sizes and text are unchanged), so the open field editor, fields, links, text selection and history stay.
-    /// Otherwise fields and Fill &amp; Sign items are dropped until <see cref="SetFormWidgets"/> / <see cref="SetStamps"/>
-    /// deliver the new ones, so clicks can't land on a field that belonged to a moved or deleted page.
+    /// <paramref name="refresh"/> says what the change made stale (<see cref="ContentRefresh"/>; null: everything). When
+    /// the pages are as they were (no <see cref="DocumentViews.PageLayout"/>), the open field editor, fields, text
+    /// selection and history stay, and only the touched pages' text and links are read again. Otherwise fields and Fill
+    /// &amp; Sign items are dropped until <see cref="SetFormWidgets"/> / <see cref="SetStamps"/> deliver the new ones, so
+    /// clicks can't land on a field that belonged to a moved or deleted page.
     /// </summary>
-    public void SetEngine(PdfEngine engine, RenderScheduler scheduler, bool keepPosition, bool contentOnly = false)
+    public void SetEngine(PdfEngine engine, RenderScheduler scheduler, bool keepPosition, Refresh? refresh = null)
     {
+        refresh ??= Refresh.All;
         var anchor = keepPosition && _engine is not null ? CaptureAnchor() : (Anchor?)null;
-        contentOnly &= anchor is not null && _rects.Length == engine.PageCount;
-        if (!contentOnly) ClearSnapshotArea(); // the page under it may have changed
-        if (!contentOnly)
+        var samePages = !refresh.Has(DocumentViews.PageLayout) && anchor is not null && _rects.Length == engine.PageCount;
+        if (!samePages)
         {
+            refresh = Refresh.All;
+            ClearSnapshotArea(); // the page under it may have changed
             // Save what the editor holds (by field name, so it lands on the right field wherever it moved) and close it.
             CommitEditor();
             CloseEditor();
             ClearFormState();
             ResetReview();
+            _drawnUntilPictured.Clear(); // the fields may be elsewhere now
         }
+        if (_engine is not null) _engine.PageSizeChanged -= OnPageSizeChanged;
         _engine = engine;
+        engine.PageSizeChanged += OnPageSizeChanged;
         _scheduler = scheduler;
         _generation++;
         scheduler.Clear(k => !k.StartsWith('t'));
         HideLinkTip();
-        _stale.Clear();
-        if (contentOnly)
-            foreach (var (page, bmp) in _full) _stale[page] = bmp; // same pages: show the old look until the re-render lands
-        _full.Clear();
-        _detail.Clear();
+        _pendingTiles.Clear();
+        if (samePages)
+        {
+            // The pages the change drew anew show their old look until their new picture lands; the others' pictures are
+            // still theirs (the change didn't touch them: ContentRefresh, held to it by DocumentChangeTests) and stay.
+            var redraw = refresh.Has(DocumentViews.PagePictures);
+            foreach (var (page, bmp) in _full.ToList())
+                if (redraw && refresh.Touches(page))
+                {
+                    _stale[page] = bmp;
+                    _full.Remove(page);
+                }
+            foreach (var page in _detail.Keys.ToList())
+                if (redraw && refresh.Touches(page)) _detail.Remove(page);
+        }
+        else
+        {
+            _stale.Clear();
+            _full.Clear();
+            _detail.Clear();
+        }
+        // Nothing is carried of what the old engine refused: each page not shown is asked of the new one (its check included).
         _failed.Clear();
         _tooSlow.Clear();
         _failedTiles.Clear();
         _lastClick = null; // Insert Text never goes to a place clicked in other content
-        if (!contentOnly)
+        if (!samePages)
         {
             _links.Clear();
             _texts.Clear();
             _selAnchor = _selActive = null;
             _back.Clear();
             _forward.Clear();
+        }
+        else
+        {
+            // A touched page's links (annotations) and text are read again; a selection on a page whose text changed goes.
+            if (refresh.Has(DocumentViews.PagePictures)) Forget(_links, refresh);
+            if (refresh.Has(DocumentViews.PageText))
+            {
+                Forget(_texts, refresh);
+                if (_selAnchor is { } from && _selActive is { } to && TouchesAny(refresh, Math.Min(from.Page, to.Page), Math.Max(from.Page, to.Page))) _selAnchor = _selActive = null;
+            }
         }
         _currentPage = Math.Clamp(anchor?.Page ?? 0, 0, Math.Max(0, engine.PageCount - 1));
         if (anchor is { } a)
@@ -363,8 +396,37 @@ public sealed partial class PageViewer : ScrollViewer
         }
         RaiseCurrentPageChanged();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
-        EngineChanged?.Invoke(this, contentOnly);
+        EngineChanged?.Invoke(this, refresh);
     }
+
+    /// <summary>
+    /// A page's size, taken from the engine before an edit that kept the pages, turned out different as the page was
+    /// loaded (<see cref="PdfEngine.PageSizeChanged"/>): the pages are laid out again and that page drawn anew.
+    /// </summary>
+    public event EventHandler? PageSizesChanged;
+
+    private void OnPageSizeChanged(PdfEngine engine, int page) => Dispatcher.BeginInvoke(() =>
+    {
+        if (!ReferenceEquals(engine, _engine)) return;
+        _full.Remove(page);
+        _stale.Remove(page);
+        _detail.Remove(page);
+        _texts.Remove(page);
+        _links.Remove(page);
+        _generation++; // a picture of the old size still coming is dropped
+        Relayout(CaptureAnchor());
+        PageSizesChanged?.Invoke(this, EventArgs.Empty);
+    });
+
+    /// <summary>Drops a per-page cache's entries for the pages <paramref name="refresh"/> touches.</summary>
+    private static void Forget<T>(Dictionary<int, T> cache, Refresh refresh)
+    {
+        if (refresh.Pages is null) cache.Clear();
+        else foreach (var p in refresh.Pages) cache.Remove(p);
+    }
+
+    /// <summary>Whether <paramref name="refresh"/> touches a page from <paramref name="first"/> to <paramref name="last"/>.</summary>
+    private static bool TouchesAny(Refresh refresh, int first, int last) => refresh.Pages is null || refresh.Pages.Any(p => p >= first && p <= last);
 
     // ───────────────────────────── Layout ─────────────────────────────
 
@@ -886,6 +948,17 @@ public sealed partial class PageViewer : ScrollViewer
         }
     }
 
+    /// <summary>
+    /// The pages on screen and the scale they are drawn at (as <see cref="UpdateRenders"/> asks for them): an edit's
+    /// engine asks for their checks before it is shown (<see cref="DocumentSession.Shown"/>). Null when nothing is shown.
+    /// </summary>
+    public (IReadOnlyList<int> Pages, ViewScale View)? Shown()
+    {
+        if (_engine is null || _rects.Length == 0) return null;
+        var visible = VisiblePages(Viewport).ToList();
+        return visible.Count == 0 ? null : (visible, new ViewScale(_zoom * PtToDip * DpiScale, MaxFullPixels));
+    }
+
     private void UpdateRenders()
     {
         if (_engine is null || _scheduler is null || _rects.Length == 0) return;
@@ -935,6 +1008,7 @@ public sealed partial class PageViewer : ScrollViewer
                     if (gen != _generation || result is not BitmapSource bmp) return;
                     _full[p] = new PageBitmap(bmp, s, whole, ox, oy, rotation);
                     _stale.Remove(p);
+                    PictureLanded(p); // values drawn over its fields until now go
                     _surface.InvalidateVisual();
                 }, ex =>
                 {

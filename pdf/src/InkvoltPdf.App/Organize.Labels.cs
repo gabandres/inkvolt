@@ -92,11 +92,11 @@ public static partial class Organize
         if (!dlg.ShowModal() || Gone(owner, tab) || tab.PageView.PageCount != count) return;
         if (removeAll)
         {
-            await tab.RunEdit(Strings.Organize_EditLabelsRemove, (d, pw) => PageLabels.Remove(d, pw));
+            await tab.RunEdit(Strings.Organize_EditLabelsRemove, (d, pw) => PageLabels.Remove(d, pw), change: DocumentChange.PageLabels);
             return;
         }
         if (chosen is not { } set) return;
         var after = restart.IsChecked == true;
-        await Reselect(tab, pages, tab.RunEdit(Strings.Organize_EditLabels, (d, pw) => PageLabels.Write(d, pw, pages, set, after)));
+        await Reselect(tab, pages, tab.RunEdit(Strings.Organize_EditLabels, (d, pw) => PageLabels.Write(d, pw, pages, set, after), change: DocumentChange.PageLabels));
     }
 }

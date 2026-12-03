@@ -258,24 +258,32 @@ public partial class DocumentTab
         var expanded = _bookmarks.SelectMany(b => b.SelfAndDescendants()).Where(b => b.IsExpanded).Select(b => PathKey(b.PathIn(_bookmarks))).ToHashSet();
         if (_bookmarks.Count == 0 || !Session.IsPdf)
         {
-            Fill(Session.Engine.GetOutline().Select(FromEngine).ToList(), expanded);
+            // MuPDF's outline is read off the UI thread (it opens the document's text instance); the editable bookmarks
+            // read below win should they arrive first.
+            var engine = Session.Engine;
+            _ = Task.Run(engine.GetOutline).ContinueWith(t =>
+            {
+                if (_disposed || generation != _outlineGeneration || _bookmarksFrom is not null || !ReferenceEquals(engine, Session.Engine)) return;
+                if (t.Exception is not null) return; // the engine was replaced or closed meanwhile
+                Fill(t.Result.Select(FromEngine).ToList(), expanded);
+            }, TaskScheduler.FromCurrentSynchronizationContext());
             if (!Session.IsPdf) return;
         }
 
         var session = Session;
-        var password = Session.Password;
-        // The bytes are taken on the worker: a file opened in place is read there, not on the UI thread.
-        _ = Task.Run(() => { var d = session.Data; return (Data: d, Tree: Bookmarks.Read(d, password)); }).ContinueWith(t =>
+        var key = session.ContentKey;
+        // With the other views' readers, over one read on the content's worker: a file opened in place is read there, not on
+        // the UI thread.
+        _ = DocumentReads.For(session).ReadAsync(DocumentReaders.Bookmarks).ContinueWith(t =>
         {
-            if (_disposed || generation != _outlineGeneration) return;
+            if (_disposed || generation != _outlineGeneration || !ReferenceEquals(key, Session.ContentKey)) return;
             if (t.IsFaulted)
             {
                 Log.Write($"Bookmarks unreadable for editing: {t.Exception?.GetBaseException().Message}");
                 return; // MuPDF's outline stays, read-only
             }
-            var data = t.Result.Data;
-            if (!ReferenceEquals(data, Session.Data)) return;
-            Fill(t.Result.Tree.Select(b => FromCore(b, null)).ToList(), expanded);
+            var data = Session.Data; // already read, by the worker
+            Fill(t.Result.Select(b => FromCore(b, null)).ToList(), expanded);
             _bookmarksFrom = data;
             BookmarkTools.IsEnabled = true;
             if (_selectAfterLoad is { } path && Find(path) is { } select)
@@ -431,7 +439,7 @@ public partial class DocumentTab
         var replacing = replace is null || replace.SelectedIndex == 0;
         _selectAfterLoad = null;
         await RunEdit(Loc.Plural(made, Strings.Bookmarks_EditFromHeadings_One, Strings.Bookmarks_EditFromHeadings_Many),
-            (d, pw) => HeadingBookmarks.Write(d, pw, headings, replacing, depthLimit), contentOnly: true);
+            (d, pw) => HeadingBookmarks.Write(d, pw, headings, replacing, depthLimit), change: DocumentChange.Bookmarks);
         ShowPane(NavPaneKind.Bookmarks);
 
         static int Count(IReadOnlyList<Bookmark> tree) => tree.Sum(b => 1 + Count(b.Children));
@@ -441,7 +449,7 @@ public partial class DocumentTab
     private Task<bool> EditBookmarks(string label, Func<IReadOnlyList<Bookmark>, IReadOnlyList<Bookmark>> change, int[]? selectAfter = null)
     {
         _selectAfterLoad = selectAfter;
-        return RunEdit(label, (d, pw) => Bookmarks.SetOutline(d, pw, change(Bookmarks.Read(d, pw))), contentOnly: true);
+        return RunEdit(label, (d, pw) => Bookmarks.SetOutline(d, pw, change(Bookmarks.Read(d, pw))), change: DocumentChange.Bookmarks);
     }
 
     /// <summary>
