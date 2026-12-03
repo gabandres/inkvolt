@@ -87,7 +87,7 @@ public partial class MainWindow
             var name = Path.GetFileNameWithoutExtension(t.Session.DisplayName);
             if (!await SaveAsDialogAsync(t, name.EndsWith("-signed", StringComparison.OrdinalIgnoreCase) ? name + ".pdf" : name + "-signed.pdf"))
             {
-                if (!t.IsDisposed && t.Session.UndoLabel == Strings.TabSign_EditSign) _ = t.Undo();
+                if (!t.IsDisposed) await t.UndoStepAsync(Strings.TabSign_EditSign); // the signature the user didn't save goes
                 ShowStatus(Strings.Main_NotSigned);
                 return;
             }
@@ -132,7 +132,7 @@ public partial class MainWindow
             if (!result.Changed)
             {
                 // Same bytes back: nothing to keep in the undo list or to save.
-                if (t.Session.UndoLabel == Strings.TabSign_EditAddVerification) _ = t.Undo();
+                await t.UndoStepAsync(Strings.TabSign_EditAddVerification);
                 t.ShowLongTermOutcome(Strings.Main_LtvNothingToAdd, LtvDialogs.Describe(result.Certificates, result.Contacts));
                 return;
             }
@@ -140,7 +140,7 @@ public partial class MainWindow
             var name = Path.GetFileNameWithoutExtension(t.Session.DisplayName);
             if (!await SaveAsDialogAsync(t, name.EndsWith("-ltv", StringComparison.OrdinalIgnoreCase) ? name + ".pdf" : name + "-ltv.pdf"))
             {
-                if (!t.IsDisposed && t.Session.UndoLabel == Strings.TabSign_EditAddVerification) _ = t.Undo();
+                if (!t.IsDisposed) await t.UndoStepAsync(Strings.TabSign_EditAddVerification);
                 ShowStatus(Strings.Main_LtvNotAdded);
                 return;
             }

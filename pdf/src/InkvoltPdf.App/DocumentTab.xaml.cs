@@ -960,6 +960,37 @@ public partial class DocumentTab : UserControl, IDisposable
     public Task Redo() => Session.CanRedo ? Step(Session.RedoAsync, Session.RedoLabel, Strings.Tab_RedoDone, Strings.Tab_RedoFailed) : Task.CompletedTask;
 
     /// <summary>
+    /// Takes back the last step, labelled <paramref name="label"/>, for certain: a signature or verification data the user
+    /// didn't save goes, whatever was writing at that moment. <see cref="Undo"/> does nothing while the tab is busy, and the
+    /// session refuses while an edit holds it: this waits for the tab to be idle and tries again. False (and logged) when the
+    /// last step isn't <paramref name="label"/> any more or it couldn't be undone.
+    /// </summary>
+    public async Task<bool> UndoStepAsync(string label)
+    {
+        for (var attempt = 0; attempt < 40 && !_disposed; attempt++)
+        {
+            await WhenIdle();
+            if (_disposed || Session.UndoLabel != label) break;
+            if (IsBusy) continue;
+            using (BeginBusy(null))
+            {
+                try
+                {
+                    if (await Session.UndoAsync()) return true;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or MuPDFCore.MuPDFException)
+                {
+                    Log.Write($"Undoing \"{label}\" failed: {ex.Message}");
+                    return false;
+                }
+            }
+            await Task.Delay(50); // another edit held the session: it ends soon
+        }
+        if (!_disposed) Log.Write($"Undoing \"{label}\" didn't happen: the last step is {(Session.UndoLabel is { } l ? $"\"{l}\"" : "none")}");
+        return false;
+    }
+
+    /// <summary>
     /// Undo or redo: the step's engine opens off the UI thread while the tab is held (an edit started meanwhile waits), then
     /// the content is swapped in.
     /// </summary>
