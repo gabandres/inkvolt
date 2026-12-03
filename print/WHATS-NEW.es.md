@@ -6,6 +6,8 @@ one line for each English line, every version (`WhatsNewSpanishTests` checks it)
 Spanish here. The voice is `docs/SPANISH-REVIEW.md`'s (informal *tú*, the app's own words for its commands).
 
 ## Next
+
+## 1.12.0
 - Inkvolt Print se abre más rápido: la ventana aparece antes y tus impresoras se conectan cuando ya está abierta.
 - Escanear muchas páginas desde el alimentador es más rápido y mantiene la ventana fluida, e Inkvolt Print libera la memoria cuando termina de revisar y leer las páginas.
 - En el área de notificación, Inkvolt Print revisa las impresoras de Windows con menos frecuencia, así usa menos tu PC mientras espera; una impresora que conectes sigue apareciendo enseguida.

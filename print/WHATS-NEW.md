@@ -5,6 +5,8 @@ Each release gets a `## x.y.z` heading before it's packed (`packaging/pack-msix.
 `## Next` collects what's done since the last release and is never shown. Short lines, in the user's words.
 
 ## Next
+
+## 1.12.0
 - Inkvolt Print opens faster: the window shows sooner, and your printers connect once it's up.
 - Scanning many pages from the feeder is quicker and keeps the window smooth, and Inkvolt Print gives the memory back once the pages are checked and read.
 - In the notification area, Inkvolt Print looks at Windows' printers less often, so it uses less of your PC while it waits; a printer you plug in still shows up at once.
