@@ -65,8 +65,9 @@ public sealed partial class PageViewer
     private const int LargeCopyPages = 20;
 
     /// <summary>
-    /// The selected text, read synchronously (pages not yet loaded are extracted on the calling thread). Fine for a few
-    /// pages; for long selections use <see cref="GetSelectedTextAsync"/> or <see cref="CopySelectionAsync"/>.
+    /// The selected text, read synchronously (pages not yet loaded are extracted on the calling thread). Only for a
+    /// selection on one page whose text is shown (a selection drawn with the mouse); a caller that can await uses
+    /// <see cref="GetSelectedTextAsync"/> or <see cref="CopySelectionAsync"/>.
     /// </summary>
     public string GetSelectedText()
     {

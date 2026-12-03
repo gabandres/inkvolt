@@ -66,7 +66,9 @@ internal sealed class CompareWindow : Window
     private bool _pumping;
     private bool _checking;
 
-    private readonly StackPanel _rowsPanel = new();
+    // The rows sit on a canvas the height of them all; only those near the view are its children (RealizeRows), so a
+    // comparison of thousands of pages lays out a handful of row elements, not one per page pair.
+    private readonly Canvas _rowsPanel = new();
     private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Visible, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     private readonly ListBox _list = new() { BorderThickness = new Thickness(0) };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -550,7 +552,6 @@ internal sealed class CompareWindow : Window
             view.MouseLeftButtonDown += (_, e) => OnRowClick(view, e);
             AutomationProperties.SetName(view, view.Label);
             _rows.Add(view);
-            _rowsPanel.Children.Add(view);
         }
 
         _rowOfOld = new int[_oldText.Length];
@@ -813,11 +814,14 @@ internal sealed class CompareWindow : Window
         {
             _rows[i].Layout(width, viewH, _zoom > 0 ? _zoom * PtToDip : 0, _visual);
             _tops[i] = y;
+            Canvas.SetTop(_rows[i], y);
             y += _rows[i].Height;
         }
+        _rowsPanel.Width = width;
+        _rowsPanel.Height = y;
         _headers.Width = _visual ? double.NaN : width - 2 * CompareRowView.Side;
         _headers.HorizontalAlignment = HorizontalAlignment.Left;
-        _rowsPanel.UpdateLayout();
+        // The scroll runs once the canvas's new size is measured (the ScrollViewer's queued command), then Pump realizes the rows there.
         if (anchor >= 0) _scroll.ScrollToVerticalOffset(_tops[anchor] + within * _rows[anchor].Height);
         Pump();
     }
@@ -844,6 +848,19 @@ internal sealed class CompareWindow : Window
         var bottom = _scroll.VerticalOffset + Math.Max(1, _scroll.ViewportHeight);
         while (last + 1 < _rows.Count && _tops[last + 1] < bottom) last++;
         return (first, last);
+    }
+
+    /// <summary>The rows in view and two either side are the canvas's children; the others leave it (their renders stay, see Trim).</summary>
+    private void RealizeRows()
+    {
+        if (_rows.Count == 0) return;
+        var (first, last) = VisibleRows();
+        var from = Math.Max(0, first - 2);
+        var to = Math.Min(_rows.Count - 1, Math.Max(first, last) + 2);
+        for (var i = _rowsPanel.Children.Count - 1; i >= 0; i--)
+            if (_rowsPanel.Children[i] is CompareRowView v && (v.Index < from || v.Index > to)) _rowsPanel.Children.RemoveAt(i);
+        for (var i = from; i <= to; i++)
+            if (VisualTreeHelper.GetParent(_rows[i]) is null) _rowsPanel.Children.Add(_rows[i]);
     }
 
     /// <summary>All rows' bitmaps together stay under this, the rows in view excepted (farthest freed first).</summary>
@@ -878,6 +895,7 @@ internal sealed class CompareWindow : Window
     private async void Pump()
     {
         _headers.Margin = new Thickness(CompareRowView.Side - _scroll.HorizontalOffset, 6, CompareRowView.Side, 2);
+        RealizeRows();
         if (_pumping || _oldEngine is null || _newEngine is null) return;
         _pumping = true;
         try

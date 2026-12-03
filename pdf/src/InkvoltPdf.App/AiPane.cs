@@ -396,33 +396,55 @@ public sealed partial class AiAnswerCard : Border
         }
     }
 
+    // The answer's finished lines already shown (each with its '\n'), how many, and the inlines they take: a render while
+    // the answer streams in keeps them and redoes only the line still arriving, so each tick costs the new text, not all.
+    private string _shownLines = "";
+    private int _shownLineCount, _shownInlines;
+
     private void Render()
     {
-        var shown = AiText.WithoutThinking(_raw.ToString(), out var thinking).Trim();
-        _text.Inlines.Clear();
+        var shown = AiText.WithoutThinking(_raw.ToString(), out var thinking).Trim().Replace("\r\n", "\n");
         if (thinking || shown.Length == 0)
         {
+            _text.Inlines.Clear();
+            (_shownLines, _shownLineCount, _shownInlines) = ("", 0, 0);
             _text.Text = thinking ? Strings.Ai_Thinking : "…";
             return;
         }
-        var lines = shown.Replace("\r\n", "\n").Split('\n');
-        for (var i = 0; i < lines.Length; i++)
+        if (_shownLineCount == 0 || !shown.StartsWith(_shownLines, StringComparison.Ordinal))
+        {
+            _text.Inlines.Clear(); // the start changed (a final text, a thinking part closed): all again
+            (_shownLines, _shownLineCount, _shownInlines) = ("", 0, 0);
+        }
+        else
+            while (_text.Inlines.Count > _shownInlines) _text.Inlines.Remove(_text.Inlines.LastInline);
+        var lines = shown.Split('\n');
+        for (var i = _shownLineCount; i < lines.Length; i++)
         {
             if (i > 0) _text.Inlines.Add(new LineBreak());
-            var line = lines[i];
-            var heading = Heading().Match(line);
-            if (heading.Success)
-            {
-                var span = new Bold();
-                AddInline(span.Inlines, heading.Groups[1].Value);
-                _text.Inlines.Add(span);
-                continue;
-            }
-            var bullet = Bullet().Match(line);
-            if (bullet.Success) line = bullet.Groups[1].Value + "•  " + bullet.Groups[2].Value;
-            AddInline(_text.Inlines, line);
+            ShowLine(lines[i]);
+            if (i == lines.Length - 1) break; // still arriving
+            _shownLines += lines[i] + "\n";
+            _shownLineCount = i + 1;
+            _shownInlines = _text.Inlines.Count;
         }
         _scroll();
+    }
+
+    /// <summary>One line of the answer: a heading in bold, a bullet as "•", the rest with <see cref="AddInline"/>.</summary>
+    private void ShowLine(string line)
+    {
+        var heading = Heading().Match(line);
+        if (heading.Success)
+        {
+            var span = new Bold();
+            AddInline(span.Inlines, heading.Groups[1].Value);
+            _text.Inlines.Add(span);
+            return;
+        }
+        var bullet = Bullet().Match(line);
+        if (bullet.Success) line = bullet.Groups[1].Value + "•  " + bullet.Groups[2].Value;
+        AddInline(_text.Inlines, line);
     }
 
     /// <summary>A line's text with **bold** spans and page citations as links.</summary>
