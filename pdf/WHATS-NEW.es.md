@@ -6,6 +6,11 @@ each English line, every version (`WhatsNewSpanishTests` checks it): a line adde
 here. The voice is `docs/SPANISH-REVIEW.md`'s (informal *tú*, the app's own words for its commands).
 
 ## Next
+- Llenar un formulario vuelve a ser rápido: hacer clic en un campo que ya tiene un texto largo ya no congela la ventana. La revisión ortográfica ahora adivina el idioma de cada texto (un formulario en español en un Windows en inglés se revisa en español) y revisa solo las palabras que escribes o cambias.
+- Al salir de un campo, su nuevo valor se ve al instante, y cada cambio vuelve a dibujar solo las páginas que tocó, en vez de volver a abrir todo el documento y actualizar todos los paneles.
+- Los archivos grandes se abren sin leerlos enteros en memoria (un escaneo de 450 MB usaba 1,8 GB), y la página de inicio dibuja vistas previas solo de los archivos que ves, sin descargar nunca archivos de OneDrive que están solo en línea.
+- Escribir en el filtro de Comentarios, hacer zoom con Ctrl+rueda, seleccionar texto y Comparar responden sin pausas, y las páginas usan menos memoria mientras te desplazas.
+- Inkvolt PDF hace menos antes de mostrar tu primera página: los paneles que no usas se preparan la primera vez que los abres, y la app viene compilada de antemano para Windows.
 
 ## 1.20.1
 - Eliminar texto en una línea resaltada (o en una celda sombreada) ahora cierra la línea, como en una blanca; antes, el hueco que quedaba todavía podía mostrar el ancho de la palabra eliminada.
