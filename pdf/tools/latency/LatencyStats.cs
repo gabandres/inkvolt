@@ -57,6 +57,8 @@ public sealed class ScenarioLog
     public List<MemorySample> Memory { get; } = [];
     /// <summary>The script's own failure (a line starting "FAILED:"), if it stopped early.</summary>
     public string? Failure { get; set; }
+    /// <summary>Actions that couldn't run (<c>lat skip</c>: no mouse input reached the window).</summary>
+    public int Skipped { get; private set; }
 
     public static ScenarioLog Parse(IEnumerable<string> lines)
     {
@@ -71,6 +73,7 @@ public sealed class ScenarioLog
         foreach (var line in lines)
         {
             if (line.StartsWith("FAILED:", StringComparison.Ordinal)) Failure ??= line;
+            if (line.StartsWith("lat skip ", StringComparison.Ordinal)) Skipped++;
             if (!line.StartsWith("lat ", StringComparison.Ordinal)) continue;
             var f = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
             switch (f[1])

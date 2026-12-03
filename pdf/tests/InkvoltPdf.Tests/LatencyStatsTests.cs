@@ -64,6 +64,8 @@ public class LatencyStatsTests
         Assert.Equal(4, log.Memory.Count);
         Assert.Null(log.Failure);
         Assert.NotNull(ScenarioLog.Parse(["FAILED: System.Exception: boom"]).Failure);
+        Assert.Equal(0, log.Skipped);
+        Assert.Equal(2, ScenarioLog.Parse(["lat skip stroke: no mouse input reached the window", "lat note x", "lat skip stroke: again"]).Skipped);
     }
 
     [Fact]

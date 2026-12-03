@@ -36,6 +36,8 @@ internal static partial class DevScript
     private static (string Name, double Start)? _phase;
     private static double _quietMs = 1500;
     private static double _timeoutMs = 60_000;
+    // A captured box is drawn at twice its size: at 1× a field's one-digit change was a handful of pixels.
+    private const double CaptureScale = 2;
     private static readonly Dictionary<string, (int Page, Rect Box, uint[] Pixels)> Captures = [];
 
     /// <summary>The latency steps; false when <paramref name="cmd"/> isn't one.</summary>
@@ -75,7 +77,7 @@ internal static partial class DevScript
                 var v = tab!.ActiveView;
                 var page = int.Parse(a[1]) - 1;
                 var box = ViewBox(v, page, Num(a[2]), Num(a[3]), Num(a[4]), Num(a[5]));
-                Captures[a[0]] = (page, box, Pixels(v, box, 1));
+                Captures[a[0]] = (page, box, Pixels(v, box, CaptureScale));
                 return true;
             }
             case "latkeys":
@@ -291,7 +293,7 @@ internal static partial class DevScript
         return pixels;
     }
 
-    /// <summary>Whether two captures differ in more than a few pixels (any channel by more than 32).</summary>
+    /// <summary>Whether two captures differ in more than a few pixels (any channel by more than 32): one digit of a field's value at the page's fit size is enough.</summary>
     private static bool Differs(uint[] a, uint[] b)
     {
         if (a.Length != b.Length) return true;
@@ -306,7 +308,7 @@ internal static partial class DevScript
                 break;
             }
         }
-        return changed >= Math.Max(3, a.Length / 400);
+        return changed >= Math.Max(3, a.Length / 2000);
     }
 
     private static ulong Hash(uint[] pixels)
@@ -445,7 +447,7 @@ internal static partial class DevScript
             if (atom.StartsWith("changed:", StringComparison.Ordinal))
             {
                 var slot = Captures[atom["changed:".Length..]];
-                return v is not null && Differs(slot.Pixels, Pixels(v, slot.Box, 1));
+                return v is not null && Differs(slot.Pixels, Pixels(v, slot.Box, CaptureScale));
             }
             throw new ArgumentException($"Unknown target '{atom}' (idle, editor, noeditor, picture, final, changed:slot).");
         }

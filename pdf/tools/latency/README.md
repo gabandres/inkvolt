@@ -42,7 +42,7 @@ A field is entered and a check box clicked through the code a click runs (`PageV
 the way a click beside it starts (the view takes the keyboard focus): Windows gives an off-screen window posted mouse
 messages only while it can hold the mouse capture, which a background window often can't, so the runs don't depend on
 where the real pointer is or what the person at the PC is doing. The ink stroke is the one scenario that needs posted
-mouse messages; when none reach the window it logs `lat skip` and its targets read "not measured". Zoom raises
+mouse messages; an iteration whose stroke never reached the window logs `lat skip` and is left out (RESULTS.md counts them; with none at all its targets read "not measured"). Zoom raises
 Ctrl+wheel events on the view; their anchor is where the real pointer is, outside the off-screen window.
 
 The poll costs the UI thread a little (a quarter-size picture of the view every 15 ms while `final` is awaited); the

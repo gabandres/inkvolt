@@ -281,6 +281,7 @@ internal static class Report
             sb.AppendLine();
             sb.AppendLine($"{s.Description} Fixture: `{s.Fixture}`; {(s.Iterations > 0 ? $"{log.Memory.Count(m => m.Label == Targets.IterationMemory)} measured iterations" : $"{processes} app starts")}.");
             if (log.Failure is { } failure) sb.AppendLine($"\n**The script stopped:** `{Trim(failure)}`");
+            if (log.Skipped > 0) sb.AppendLine($"\n**{log.Skipped} actions skipped:** no mouse input reached the off-screen window (README, \"How it measures\"); the samples are from the rest.");
             sb.AppendLine();
             sb.AppendLine("| Sample (ms) | n | p50 | p95 | max | timeouts |");
             sb.AppendLine("|---|---:|---:|---:|---:|---:|");
