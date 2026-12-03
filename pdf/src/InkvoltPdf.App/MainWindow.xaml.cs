@@ -2020,14 +2020,21 @@ public partial class MainWindow : Window
 
     private void Bind(ICommand command, Action<DocumentTab> execute, Func<DocumentTab, bool>? can = null) =>
         CommandBindings.Add(new CommandBinding(command,
-            (_, e) => { if (ActiveTab is { } t) execute(t); e.Handled = true; },
+            (_, e) => { if (ActiveTab is { } t) Run(t, execute); e.Handled = true; },
             (_, e) => { e.CanExecute = ActiveTab is { IsBusy: false } t && RunsInView(t, command) && (can?.Invoke(t) ?? true); e.Handled = true; }));
 
     /// <summary>Like <see cref="Bind"/>, but also available while the tab is busy (the action waits for it).</summary>
     private void BindTab(ICommand command, Action<DocumentTab> execute, Func<DocumentTab, bool>? can = null) =>
         CommandBindings.Add(new CommandBinding(command,
-            (_, e) => { if (ActiveTab is { } t) execute(t); e.Handled = true; },
+            (_, e) => { if (ActiveTab is { } t) Run(t, execute); e.Handled = true; },
             (_, e) => { e.CanExecute = ActiveTab is { IsDisposed: false } t && RunsInView(t, command) && (can?.Invoke(t) ?? true); e.Handled = true; }));
+
+    /// <summary>A command on a tab whose panes and tools may not be wired yet (it opened a moment ago): they are first.</summary>
+    private static void Run(DocumentTab tab, Action<DocumentTab> execute)
+    {
+        tab.EnsureFeatures();
+        execute(tab);
+    }
 
     /// <summary>The Reflow view is read-only: a document command runs there only when <see cref="Reflow.Runs"/> says so.</summary>
     private static bool RunsInView(DocumentTab t, ICommand command) =>
@@ -2056,7 +2063,7 @@ public partial class MainWindow : Window
     /// </summary>
     private void BindAtOnce(ICommand command, Action<DocumentTab, bool> execute, Func<DocumentTab, bool, bool> can) =>
         CommandBindings.Add(new CommandBinding(command,
-            (_, e) => { if (ActiveTab is { } t) execute(t, RunsAtOnce(e.Parameter)); e.Handled = true; },
+            (_, e) => { if (ActiveTab is { } t) Run(t, tab => execute(tab, RunsAtOnce(e.Parameter))); e.Handled = true; },
             (_, e) => { e.CanExecute = ActiveTab is { IsBusy: false } t && RunsInView(t, command) && can(t, RunsAtOnce(e.Parameter)); e.Handled = true; }));
 
     internal static bool RunsAtOnce(object? parameter) =>

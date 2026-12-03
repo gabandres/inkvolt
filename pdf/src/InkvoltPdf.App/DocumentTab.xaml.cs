@@ -183,14 +183,6 @@ public partial class DocumentTab : UserControl, IDisposable
         };
         HighlightFieldsBox.Click += (_, _) => Viewer.HighlightFields = HighlightFieldsBox.IsChecked == true;
         _ = LoadAnnotationsAsync();
-        Organizer.Attach(this, _scheduler);
-        Organizer.SelectionChanged += (_, _) => RaiseState();
-        Organizer.OpenPage += (_, page) =>
-        {
-            SetOrganizing(false);
-            Viewer.GoToPage(page);
-        };
-        Organizer.Done += (_, _) => SetOrganizing(false);
 
         // Rail and pane
         PagesRail.Click += (_, _) => TogglePane(NavPaneKind.Pages);
@@ -245,7 +237,6 @@ public partial class DocumentTab : UserControl, IDisposable
         Viewer.StatusMessage += (_, m) => Notify(m);
         WatchSnapshots(Viewer);
         InitSplit();
-        InitAi();
         InitReflow(); // the Reflow view (DocumentTab.Reflow.cs)
         Session.ContentChanged += OnContentChanged;
         Session.StateChanged += (_, _) => RaiseState();
@@ -264,8 +255,6 @@ public partial class DocumentTab : UserControl, IDisposable
                 e.Handled = true;
             }
         };
-
-        InitBookmarks(); // the Bookmarks pane: navigation and editing (DocumentTab.Bookmarks.cs)
 
         DiskBarClose.Click += (_, _) =>
         {
@@ -311,13 +300,30 @@ public partial class DocumentTab : UserControl, IDisposable
             AppSettings.Current.Save();
         };
         InitReview();
+        InitEditContent(); // Edit Text & Images (DocumentTab.EditContent.cs)
+        InitLayoutAids(); // rulers, guides, a grid and snapping (DocumentTab.Layout.cs)
+        UpdatePill();
+        // What no page shown at open needs waits for the first frame (EnsureFeatures).
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle, EnsureFeatures);
+    }
+
+    private bool _featuresReady;
+
+    /// <summary>
+    /// Wires the panes and tools a document doesn't show as it opens: the Bookmarks, Accessibility, Reading Order and
+    /// Suspect words panes, Prepare Form, the AI assistant's menu item. Run once the tab has drawn its first frame (a
+    /// document's first page doesn't wait for them), or sooner by the first command, pane or dev script step that needs them.
+    /// </summary>
+    internal void EnsureFeatures()
+    {
+        if (_featuresReady || _disposed) return;
+        _featuresReady = true;
+        InitBookmarks(); // the Bookmarks pane: navigation and editing (DocumentTab.Bookmarks.cs)
         InitAccessibility();
         InitReadingOrder();
         InitSuspectWords();
         InitFormDesign(); // Prepare Form (DocumentTab.FormDesign.cs)
-        InitEditContent(); // Edit Text & Images (DocumentTab.EditContent.cs)
-        InitLayoutAids(); // rulers, guides, a grid and snapping (DocumentTab.Layout.cs)
-        UpdatePill();
+        InitAi();
     }
 
     public string Header => (Session.IsDirty ? "● " : "") + DisplayTitle;
@@ -353,6 +359,7 @@ public partial class DocumentTab : UserControl, IDisposable
 
     public void ShowPane(NavPaneKind kind, bool remember = false)
     {
+        if (kind is not (NavPaneKind.None or NavPaneKind.Pages)) EnsureFeatures();
         _pane = kind;
         var open = kind != NavPaneKind.None;
         NavPane.Visibility = NavSplitter.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
@@ -683,6 +690,26 @@ public partial class DocumentTab : UserControl, IDisposable
 
     // ───────────────────────────── Organize mode ─────────────────────────────
 
+    private OrganizerView? _organizer;
+
+    /// <summary>The Organize pages grid: made the first time it is used, so a tab never organized doesn't build it.</summary>
+    internal OrganizerView Organizer => _organizer ??= MakeOrganizer();
+
+    private OrganizerView MakeOrganizer()
+    {
+        var view = new OrganizerView { Visibility = Visibility.Collapsed };
+        view.Attach(this, _scheduler);
+        view.SelectionChanged += (_, _) => RaiseState();
+        view.OpenPage += (_, page) =>
+        {
+            SetOrganizing(false);
+            Viewer.GoToPage(page);
+        };
+        view.Done += (_, _) => SetOrganizing(false);
+        OrganizerHost.Content = view;
+        return view;
+    }
+
     public void SelectAllPages() => Organizer.SelectAll();
 
     public void SetOrganizing(bool on)
@@ -707,7 +734,7 @@ public partial class DocumentTab : UserControl, IDisposable
             ShowPane(_paneBeforeOrganize);
         }
         ReadingView.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
-        Organizer.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (on || _organizer is not null) Organizer.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         if (on)
         {
             Organizer.Load(Session.Engine, selection.Length > 1 ? selection : [Viewer.CurrentPage], Viewer.CurrentPage);

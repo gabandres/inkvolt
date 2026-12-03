@@ -1079,8 +1079,8 @@
                 </Border>
             </Grid>
 
-            <!-- Organize pages (grid of large cards) -->
-            <app:OrganizerView x:Name="Organizer" Visibility="Collapsed" />
+            <!-- Organize pages (grid of large cards): an OrganizerView, made the first time the tab is organized (DocumentTab.Organizer) -->
+            <ContentControl x:Name="OrganizerHost" Focusable="False" IsTabStop="False" />
 
             <!-- Busy veil for page edits (appears only if an edit takes noticeably long) -->
             <Border x:Name="BusyOverlay" Visibility="Collapsed" Background="{DynamicResource SmokeFillColorDefaultBrush}">

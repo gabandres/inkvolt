@@ -198,6 +198,7 @@ internal static class DevScript
         var cmd = sp < 0 ? line : line[..sp];
         var arg = sp < 0 ? "" : line[(sp + 1)..].Trim();
         var tab = window.ActiveTab;
+        tab?.EnsureFeatures(); // a step can come before the tab's first frame
         var v = tab?.PageView;
         switch (cmd.ToLowerInvariant())
         {
