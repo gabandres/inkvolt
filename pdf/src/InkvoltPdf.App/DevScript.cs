@@ -222,7 +222,8 @@ internal static class DevScript
     }
 
     /// <summary>
-    /// <c>wheelzoom n in|out [ms]</c>: <c>n</c> Ctrl+wheel notches <c>ms</c> (8; 0: all queued at once) apart, each handled as
+    /// <c>wheelzoom n in|out [ms]</c>: <c>n</c> Ctrl+wheel notches <c>ms</c> (8; 0: all queued at once; -1: all in one dispatcher
+    /// operation, as a touchpad's messages handled before the next frame) apart, each handled as
     /// an input event at a point left of the view's center (posted WM_MOUSEWHEEL never reaches an off-screen window), then
     /// logs the zoom and the page point under that point before and after (it should stay put).
     /// </summary>
@@ -236,15 +237,30 @@ internal static class DevScript
         var before = v.DevPagePointAt(center);
         var zoom0 = v.Zoom;
         var queued = new List<Task>();
-        for (var i = 0; i < n; i++)
+        if (gap < 0) queued.Add(v.Dispatcher.InvokeAsync(() => { for (var i = 0; i < n; i++) v.WheelZoom(delta, center); }, System.Windows.Threading.DispatcherPriority.Input).Task);
+        for (var i = 0; i < n && gap >= 0; i++)
         {
             queued.Add(v.Dispatcher.InvokeAsync(() => v.WheelZoom(delta, center), System.Windows.Threading.DispatcherPriority.Input).Task);
             if (gap > 0) await Task.Delay(gap);
         }
         await Task.WhenAll(queued);
+        await NextFrame(); // the zoom is applied as a frame starts
         await Settled();
         var after = v.DevPagePointAt(center);
         return $"wheelzoom: {zoom0 * 100:0}% -> {v.Zoom * 100:0}%; under the mouse p{before.Page + 1} {before.X:0.0},{before.Y:0.0} -> p{after.Page + 1} {after.X:0.0},{after.Y:0.0}";
+    }
+
+    private static Task NextFrame()
+    {
+        var done = new TaskCompletionSource();
+        EventHandler? onFrame = null;
+        onFrame = (_, _) =>
+        {
+            CompositionTarget.Rendering -= onFrame;
+            done.TrySetResult();
+        };
+        CompositionTarget.Rendering += onFrame;
+        return Task.WhenAny(done.Task, Task.Delay(1000));
     }
 
     private static Core.DesignFieldKind? DesignKindOf(string name) => name.ToLowerInvariant() switch

@@ -164,7 +164,11 @@ public sealed partial class PageViewer : ScrollViewer
             SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
             ApplyContrast();
         };
-        Unloaded += (_, _) => SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+        Unloaded += (_, _) =>
+        {
+            SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+            DropPendingZoom();
+        };
         _surface.MouseLeave += (_, _) => HideLinkTip();
 
         IsManipulationEnabled = true; // hand tool; switched off for the other tools so touch acts as a mouse
@@ -178,7 +182,7 @@ public sealed partial class PageViewer : ScrollViewer
         {
             var d = e.DeltaManipulation;
             var scale = (d.Scale.X + d.Scale.Y) / 2;
-            if (Math.Abs(scale - 1) > 0.001) SetZoom(_zoom * scale, e.ManipulationOrigin);
+            if (Math.Abs(scale - 1) > 0.001) QueueZoom((_pendingZoom ?? _zoom) * scale, e.ManipulationOrigin);
             ScrollToHorizontalOffset(HorizontalOffset - d.Translation.X);
             ScrollToVerticalOffset(VerticalOffset - d.Translation.Y);
             e.Handled = true;
@@ -428,12 +432,47 @@ public sealed partial class PageViewer : ScrollViewer
         Relayout(anchor);
     }
 
-    public void ZoomStep(int direction, Point? viewportPoint = null)
+    public void ZoomStep(int direction, Point? viewportPoint = null) => SetZoom(NextZoomStep(_zoom, direction), viewportPoint);
+
+    private static double NextZoomStep(double from, int direction) => direction > 0
+        ? ZoomSteps.FirstOrDefault(z => z > from * 1.01, MaxZoom)
+        : ZoomSteps.LastOrDefault(z => z < from / 1.01, MinZoom);
+
+    // Ctrl+wheel and pinch: the zoom they ask for, applied once per frame (ApplyPendingZoom), however many events come.
+    private double? _pendingZoom;
+    private Point _pendingZoomAt;
+    private bool _zoomFrameHooked;
+
+    /// <summary>Zooms to <paramref name="zoom"/> about <paramref name="at"/> (viewport) on the next frame, with the events before it.</summary>
+    private void QueueZoom(double zoom, Point at)
     {
-        var next = direction > 0
-            ? ZoomSteps.FirstOrDefault(z => z > _zoom * 1.01, MaxZoom)
-            : ZoomSteps.LastOrDefault(z => z < _zoom / 1.01, MinZoom);
-        SetZoom(next, viewportPoint);
+        _pendingZoom = Math.Clamp(zoom, MinZoom, MaxZoom);
+        _pendingZoomAt = at;
+        if (_zoomFrameHooked) return;
+        _zoomFrameHooked = true;
+        CompositionTarget.Rendering += ApplyPendingZoom;
+    }
+
+    /// <summary>
+    /// Before the frame is laid out: one relayout for every zoom event since the last frame. The anchor is taken now, at
+    /// the latest pointer position, from the layout those events saw (nothing has moved it since), so the point under the
+    /// pointer stays put.
+    /// </summary>
+    private void ApplyPendingZoom(object? sender, EventArgs e)
+    {
+        DropPendingZoom(out var zoom);
+        if (zoom is { } z && _engine is not null) SetZoom(z, _pendingZoomAt);
+    }
+
+    private void DropPendingZoom() => DropPendingZoom(out _);
+
+    private void DropPendingZoom(out double? zoom)
+    {
+        zoom = _pendingZoom;
+        _pendingZoom = null;
+        if (!_zoomFrameHooked) return;
+        _zoomFrameHooked = false;
+        CompositionTarget.Rendering -= ApplyPendingZoom;
     }
 
     private double ViewW => ViewportWidth > 0 ? ViewportWidth : Math.Max(0, ActualWidth - SystemParameters.VerticalScrollBarWidth);
@@ -477,6 +516,7 @@ public sealed partial class PageViewer : ScrollViewer
     {
         if (_engine is null) return;
         UiCounters.Relayout++;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         if (_zoomMode != ZoomMode.Custom && ViewW > 0)
             _zoom = Math.Clamp(FitZoom(), MinZoom, MaxZoom);
 
@@ -499,7 +539,7 @@ public sealed partial class PageViewer : ScrollViewer
         var dpi = DpiScale;
         double Snap(double v) => Math.Round(v * dpi) / dpi;
 
-        _rects = new Rect[n];
+        if (_rects.Length != n) _rects = new Rect[n]; // the same document: the arrays are reused (Ctrl+wheel relays out every frame)
         for (var i = 0; i < n; i++) _rects[i] = Rect.Empty;
 
         double extentW, extentH;
@@ -559,8 +599,11 @@ public sealed partial class PageViewer : ScrollViewer
         }
 
         _singleIndex = _layout == ViewLayout.SinglePage ? Math.Clamp(_currentPage, 0, n - 1) : -1;
-        _rowTop = new double[n];
-        _rowBottom = new double[n];
+        if (_rowTop.Length != n || ReferenceEquals(_rowTop, _rowBottom))
+        {
+            _rowTop = new double[n];
+            _rowBottom = new double[n];
+        }
         for (var i = 0; i < n;)
         {
             var (first, last) = RowOf(i);
@@ -580,15 +623,17 @@ public sealed partial class PageViewer : ScrollViewer
         }
 
         _surface.SetExtent(extentW, extentH);
-        UiCounters.LayoutForced += 2;
-        UpdateLayout();
         if (anchor is { } a) RestoreAnchor(a);
         CenterCurrentRow();
-        UpdateLayout(); // apply the scroll now, so the current page is computed from the new offsets
+        // One pass measures the new extent, then the ScrollViewer runs the scrolls queued above (in its LayoutUpdated, so
+        // they are clamped to the new extent), so the current page is computed from the new offsets.
+        UiCounters.LayoutForced++;
+        UpdateLayout();
         UpdateCurrentPage();
         PositionEditor();
         _surface.InvalidateVisual();
         QueueUpdate();
+        UiCounters.Took(started, ref UiCounters.RelayoutMs, ref UiCounters.RelayoutMaxMs);
         ZoomChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1717,11 +1762,14 @@ public sealed partial class PageViewer : ScrollViewer
             : Loc.Format(Strings.Viewer_SnapshotFailed, ex.Message)));
     }
 
-    /// <summary>Ctrl+wheel: a notch (120) is a zoom step, a precision touchpad's smaller delta a share of 20 %, about <paramref name="at"/> (viewport).</summary>
+    /// <summary>
+    /// Ctrl+wheel: a notch (120) is a zoom step, a precision touchpad's smaller delta a share of 20 %, about <paramref name="at"/>
+    /// (viewport); applied on the next frame with the notches before it (<see cref="QueueZoom"/>).
+    /// </summary>
     internal void WheelZoom(int delta, Point at)
     {
-        if (Math.Abs(delta) >= 120 && delta % 120 == 0) ZoomStep(delta > 0 ? 1 : -1, at);
-        else SetZoom(_zoom * Math.Pow(1.2, delta / 120.0), at);
+        var from = _pendingZoom ?? _zoom;
+        QueueZoom(Math.Abs(delta) >= 120 && delta % 120 == 0 ? NextZoomStep(from, delta > 0 ? 1 : -1) : from * Math.Pow(1.2, delta / 120.0), at);
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
