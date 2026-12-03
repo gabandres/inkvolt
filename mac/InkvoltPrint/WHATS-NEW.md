@@ -6,6 +6,9 @@ collects what's done since the last release. Short lines, in the user's words. `
 for line, for the es-MX listing (`listing.json`'s `localizations`): an English line needs its Spanish there (`PdfStringsTests`).
 
 ## Next
+- Scanning many pages is smoother: the scan review keeps up as a feeder's pages arrive, each page's preview takes a third of the memory, and that memory goes back to your Mac once the pages are saved or cleared.
+- The window no longer waits while settings and unsaved scans are saved, or while scans left from before a crash are found and put back.
+- Less work in the menu bar: its icon and menu change only when a printer's alert does.
 
 ## 1.5.0
 - Scan in black and white: the Color choice offers Black and white when the scanner does, and saves those pages in black and white for a much smaller PDF.
