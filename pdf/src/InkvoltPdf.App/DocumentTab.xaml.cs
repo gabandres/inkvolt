@@ -188,6 +188,7 @@ public partial class DocumentTab : UserControl, IDisposable
         Viewer.SetEngine(session.Engine, _scheduler, keepPosition: false);
         _viewsContent = session.ContentKey;
         Viewer.PageSizesChanged += (_, _) => RebuildThumbs(); // a size taken from before an edit turned out different
+        session.Shown = () => ActiveView.Shown(); // an edit's pages on screen are checked before it is shown
         RebuildThumbs();
         LoadOutline();
         RestoreViewState();

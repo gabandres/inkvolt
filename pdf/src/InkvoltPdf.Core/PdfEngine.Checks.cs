@@ -20,6 +20,12 @@ public sealed partial class PdfEngine
     private PageCheckPlan? _checkedBy;          // under _checkGate
     private bool _checkAhead = true;            // the next page is checked while one is used (not for a preview)
 
+    /// <summary>Test hook: whether <paramref name="page"/>'s check was asked for (or decided) in this engine.</summary>
+    internal bool CheckAsked(int page)
+    {
+        lock (_checkGate) return _checking?[page] is not null || VerdictOf(page) != PageVerdict.Unknown;
+    }
+
     /// <summary>Test hook: what the check of each page found so far.</summary>
     internal PageVerdict VerdictOf(int page) => Volatile.Read(ref _verdicts) is { } v ? (PageVerdict)Volatile.Read(ref v[page]) : PageVerdict.Unknown;
 
@@ -228,6 +234,29 @@ public sealed partial class PdfEngine
         lock (_checkGate)
         {
             if (!_disposed && ChecksPlan() is not null) AskAhead(0);
+        }
+    }
+
+    /// <summary>The most pages <see cref="CheckShown"/> asks for with their pictures (what an edit drew anew on screen).</summary>
+    private const int ShownPictures = 3;
+
+    /// <summary>
+    /// An edit's engine, before it is shown: the pages the view shows (<paramref name="shown"/>, drawn at
+    /// <paramref name="view"/>'s scale) are asked of the check processes now, the ones <paramref name="change"/> drew anew
+    /// first and with their pictures, so they are checked and drawn while the edit is committed rather than after it.
+    /// Nothing is carried from the engine before: these are the new bytes' own checks (ROADMAP 3.6).
+    /// </summary>
+    public void CheckShown(IReadOnlyList<int> shown, DocumentChange change, ViewScale view)
+    {
+        var refresh = ContentRefresh.For(change);
+        var drawn = refresh.Has(DocumentViews.PagePictures);
+        lock (_checkGate)
+        {
+            if (_disposed || ChecksPlan() is null) return;
+            var pictured = 0;
+            foreach (var page in shown)
+                if (drawn && refresh.Touches(page) && pictured < ShownPictures && AskAhead(page, view) is not null) pictured++;
+            foreach (var page in shown) AskAhead(page);
         }
     }
 

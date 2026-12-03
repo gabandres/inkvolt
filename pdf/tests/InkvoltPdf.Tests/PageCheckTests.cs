@@ -161,6 +161,37 @@ public sealed class PageCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task AnEditsShownPagesAreAskedOfTheCheckProcessesBeforeItIsShown()
+    {
+        // The view's pages of the new bytes are asked for while the edit commits, the one it drew anew first: their checks
+        // run before (not after) the engine is swapped in. They are the new bytes' own checks: a bomb is still refused.
+        using var app = PageChecks.UseForTests(_plan);
+        using var session = DocumentSession.FromBytes(Bomb("1 MB"), "visit.pdf");
+        session.Shown = () => ([0, 1], new ViewScale(0.25, long.MaxValue));
+        session.Engine.Render(0, 0.25);
+        var note = new EditRequest("Add note", (d, pw) => Annotations.AddNote(d, pw, 0, 100, 100, "Signed", "Visit")) { Change = DocumentChange.Annotation(0) };
+        Assert.Equal(EditOutcome.Done, (await session.EditAsync(note, new NoPrompts())).Outcome);
+        Assert.True(session.Engine.CheckAsked(0));
+        Assert.True(session.Engine.CheckAsked(1));
+        Assert.False(session.Engine.CheckAsked(2)); // not shown
+        session.Engine.Render(0, 0.25);
+        Assert.Throws<PageRefusedException>(() => session.Engine.Render(1, 0.25));
+
+        session.Shown = null;
+        Assert.True(await session.UndoAsync());
+        Assert.False(session.Engine.CheckAsked(0)); // nothing shown, nothing asked: each page is checked as it is drawn
+    }
+
+    private sealed class NoPrompts : IEditPrompts
+    {
+        public bool ConfirmSignedEdit() => true;
+        public OpenPasswordAnswer? AskOpenPassword(byte[] data) => null;
+        public string? AskOwnerPassword(bool wrong) => null;
+        public bool ConfirmSignatureRewrite(string label, int signatures, string reason) => true;
+        public bool ConfirmBreakingEdit(string label, IReadOnlyList<SignatureInfo> broken) => true;
+    }
+
+    [Fact]
     public async Task AReloadNoLongerWantedStartsNoCheck()
     {
         // A copy read from disk in the background and thrown away (the tab closed meanwhile, say) asks for nothing; one

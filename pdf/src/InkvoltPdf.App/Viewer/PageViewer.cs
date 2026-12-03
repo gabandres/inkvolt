@@ -947,6 +947,17 @@ public sealed partial class PageViewer : ScrollViewer
         }
     }
 
+    /// <summary>
+    /// The pages on screen and the scale they are drawn at (as <see cref="UpdateRenders"/> asks for them): an edit's
+    /// engine asks for their checks before it is shown (<see cref="DocumentSession.Shown"/>). Null when nothing is shown.
+    /// </summary>
+    public (IReadOnlyList<int> Pages, ViewScale View)? Shown()
+    {
+        if (_engine is null || _rects.Length == 0) return null;
+        var visible = VisiblePages(Viewport).ToList();
+        return visible.Count == 0 ? null : (visible, new ViewScale(_zoom * PtToDip * DpiScale, MaxFullPixels));
+    }
+
     private void UpdateRenders()
     {
         if (_engine is null || _scheduler is null || _rects.Length == 0) return;

@@ -134,6 +134,12 @@ public sealed partial class DocumentSession
     /// </summary>
     public bool SignedOnOpen { get; set; }
 
+    /// <summary>
+    /// The pages the document's view shows and the scale it draws them at (the app's page view; null: none). An edit's,
+    /// undo's or redo's engine asks for their checks before it is shown (<see cref="PdfEngine.CheckShown"/>).
+    /// </summary>
+    public Func<(IReadOnlyList<int> Pages, ViewScale View)?>? Shown { get; set; }
+
     /// <summary>An edit is running (its questions included): another one now returns <see cref="EditOutcome.Busy"/>.</summary>
     public bool IsEditing => _editing;
 
@@ -160,6 +166,7 @@ public sealed partial class DocumentSession
         if (!IsPdf || _disposed) return new(EditOutcome.Failed);
         if (_editing) return new(EditOutcome.Busy);
         _editing = true;
+        PageChecks.Prestart(); // the new bytes' pages are checked as the edit commits: a check process ready for them
         try
         {
             if (NeedsSignedWarning)
@@ -201,6 +208,7 @@ public sealed partial class DocumentSession
                     // The engine on the result is opened (its page sizes read) on the same worker: the UI thread only swaps it in.
                     var enginePassword = request.NewPasswords is { } given ? given.Password : pw;
                     var current = Engine;
+                    var shown = Shown?.Invoke();
                     var change = DocumentChange.Everything;
                     (result, report, engine) = await Task.Run(() =>
                     {
@@ -210,9 +218,11 @@ public sealed partial class DocumentSession
                             change = run.Change;
                             return run.Data;
                         }, allowRewrite));
+                        if (ReferenceEquals(edited, data)) return (edited, said, (PdfEngine?)null);
                         // Pages kept as they were: their sizes are taken from the engine shown, each read again as it loads.
-                        var sizes = change.Has(DocumentParts.PageStructure) ? null : current;
-                        return (edited, said, ReferenceEquals(edited, data) ? null : PdfEngine.Open(edited, FileType, enginePassword, sizes));
+                        var opened = PdfEngine.Open(edited, FileType, enginePassword, change.Has(DocumentParts.PageStructure) ? null : current);
+                        if (shown is { } s) opened.CheckShown(s.Pages, change, s.View); // checked while the edit is committed
+                        return (edited, said, opened);
                     });
                     // A protection change is one too, whatever the edit said (the passwords that open the result differ).
                     declared = request.NewPasswords is null ? change : change.With(DocumentChange.Of(DocumentParts.Protection, []));

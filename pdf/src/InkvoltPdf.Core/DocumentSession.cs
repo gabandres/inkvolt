@@ -355,10 +355,17 @@ public sealed partial class DocumentSession : IDisposable
     private async Task<PdfEngine?> OpenHeld(Step step)
     {
         _editing = true;
+        PageChecks.Prestart();
         try
         {
             var sizes = step.Change.Has(DocumentParts.PageStructure) ? null : Engine; // the pages kept: their sizes too (each read again as it loads)
-            var engine = await Task.Run(() => PdfEngine.Open(step.Data, FileType, step.Password, sizes));
+            var shown = Shown?.Invoke();
+            var engine = await Task.Run(() =>
+            {
+                var opened = PdfEngine.Open(step.Data, FileType, step.Password, sizes);
+                if (shown is { } s) opened.CheckShown(s.Pages, step.Change, s.View); // checked while the step is swapped in
+                return opened;
+            });
             if (!_disposed) return engine;
             engine.Dispose();
             return null;
