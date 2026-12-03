@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="clr-namespace:InkvoltPdf.App"
         xmlns:loc="clr-namespace:InkvoltPdf.App"
-        Title="{x:Static loc:Strings.Main_ProductName}" Icon="InkvoltPdf.ico" AllowDrop="True" Background="Transparent"
+        Title="{loc:Str Main_ProductName}" Icon="InkvoltPdf.ico" AllowDrop="True" Background="Transparent"
         Width="1280" Height="860" MinWidth="720" MinHeight="460"
         app:TextScale.WholeWindow="False">
     <!-- Content extends into the title bar; DWM still draws (and hit-tests) the real caption buttons, so Snap Layouts work. -->
@@ -32,7 +32,7 @@
                 <ListBox x:Name="TabStrip" DockPanel.Dock="Left" Background="Transparent" BorderThickness="0" Padding="0"
                          WindowChrome.IsHitTestVisibleInChrome="True"
                          ScrollViewer.HorizontalScrollBarVisibility="Hidden" ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                         ScrollViewer.CanContentScroll="False" AutomationProperties.Name="{x:Static loc:Strings.Main_OpenDocuments}">
+                         ScrollViewer.CanContentScroll="False" AutomationProperties.Name="{loc:Str Main_OpenDocuments}">
                     <ListBox.ItemContainerStyle>
                         <Style TargetType="ListBoxItem" BasedOn="{StaticResource TitleTab}">
                             <Setter Property="MinWidth" Value="110" />
@@ -51,17 +51,17 @@
                                         Content="&#xE711;" ToolTip="{x:Static app:Cmd.CloseTabTip}" Click="OnTabCloseClick" Margin="6,0,0,0" />
                                 <TextBlock DockPanel.Dock="Left" Text="&#xE915;" FontFamily="{StaticResource Icons}" FontSize="9" Margin="0,0,6,0"
                                            VerticalAlignment="Center" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}"
-                                           Visibility="{Binding DirtyVisibility}" ToolTip="{x:Static loc:Strings.Main_UnsavedChanges}" />
+                                           Visibility="{Binding DirtyVisibility}" ToolTip="{loc:Str Main_UnsavedChanges}" />
                                 <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                             </DockPanel>
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
                 <Button x:Name="NewTabButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" FontSize="12" Height="30" MinWidth="30"
-                        Margin="4,6,0,0" Content="&#xE710;" ToolTip="{x:Static loc:Strings.Main_OpenAFile}" Command="app:Cmd.Open"
+                        Margin="4,6,0,0" Content="&#xE710;" ToolTip="{loc:Str Main_OpenAFile}" Command="app:Cmd.Open"
                         WindowChrome.IsHitTestVisibleInChrome="True" />
                 <ProgressBar x:Name="OpenProgress" DockPanel.Dock="Left" IsIndeterminate="True" Width="48" Height="4" Margin="10,4,0,0"
-                             VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="{x:Static loc:Strings.Main_OpeningFiles}" />
+                             VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="{loc:Str Main_OpeningFiles}" />
                 <!-- Watched folders' status (FolderWatches); opens Batch > Watched Folders -->
                 <Button x:Name="WatchButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Height="30" Margin="6,6,0,0" Padding="8,0"
                         Visibility="Collapsed" Click="OnWatchButton" WindowChrome.IsHitTestVisibleInChrome="True">
@@ -77,10 +77,10 @@
                     <StackPanel Orientation="Horizontal">
                         <TextBlock x:Name="UpdateIcon" Text="&#xE896;" FontFamily="{StaticResource Icons}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"
                                    Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                        <TextBlock x:Name="UpdateText" Text="{x:Static loc:Strings.Main_Update}" FontSize="12" VerticalAlignment="Center" FontFamily="{DynamicResource ContentControlThemeFontFamily}" />
+                        <TextBlock x:Name="UpdateText" Text="{loc:Str Main_Update}" FontSize="12" VerticalAlignment="Center" FontFamily="{DynamicResource ContentControlThemeFontFamily}" />
                     </StackPanel>
                 </Button>
-                <TextBlock x:Name="AppTitle" DockPanel.Dock="Left" Text="{x:Static loc:Strings.Main_ProductName}" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" />
+                <TextBlock x:Name="AppTitle" DockPanel.Dock="Left" Text="{loc:Str Main_ProductName}" VerticalAlignment="Center" Margin="10,0,0,0" FontSize="12" />
             </DockPanel>
         </Grid>
 
@@ -93,11 +93,11 @@
                     <!-- One row at every width: commands that don't fit go into the "More" (…) menu at the end of the bar. -->
                     <DockPanel MinHeight="34" SizeChanged="OnBarRowSizeChanged">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Style="{StaticResource CommandButton}" Command="app:Cmd.CommandPalette" ToolTip="{x:Static loc:Strings.Main_SearchAllCommands}"
-                                    AutomationProperties.Name="{x:Static loc:Strings.Main_Commands}">
+                            <Button Style="{StaticResource CommandButton}" Command="app:Cmd.CommandPalette" ToolTip="{loc:Str Main_SearchAllCommands}"
+                                    AutomationProperties.Name="{loc:Str Main_Commands}">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Style="{StaticResource Icon}" Text="&#xE765;" FontSize="14" />
-                                    <TextBlock x:Name="PaletteLabel" Text="{x:Static loc:Strings.Main_Commands}" Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="PaletteLabel" Text="{loc:Str Main_Commands}" Margin="8,0,0,0" VerticalAlignment="Center" />
                                     <Border x:Name="PaletteKey" CornerRadius="3" Padding="5,0,5,1" Margin="8,0,0,0" BorderThickness="1" VerticalAlignment="Center"
                                             BorderBrush="{DynamicResource DividerStrokeColorDefaultBrush}">
                                         <TextBlock x:Name="PaletteKeyText" FontSize="11" Style="{StaticResource Caption}" />
@@ -105,14 +105,14 @@
                                 </StackPanel>
                             </Button>
                             <Button x:Name="AppearanceButton" Style="{StaticResource IconButton}" Content="&#xE708;" Click="OnAppearanceClick"
-                                    ToolTip="{x:Static loc:Strings.Main_AppearanceButtonTip}" />
-                            <Button Style="{StaticResource IconButton}" Command="app:Cmd.Settings" Content="&#xE713;" ToolTip="{x:Static loc:Strings.Common_Settings}" />
+                                    ToolTip="{loc:Str Main_AppearanceButtonTip}" />
+                            <Button Style="{StaticResource IconButton}" Command="app:Cmd.Settings" Content="&#xE713;" ToolTip="{loc:Str Common_Settings}" />
                         </StackPanel>
                         <DockPanel VerticalAlignment="Stretch">
                             <Menu x:Name="MainMenu" DockPanel.Dock="Left" Background="Transparent" VerticalAlignment="Center" Margin="0,0,4,0">
-                                <MenuItem Header="{x:Static loc:Strings.Main_MenuFile}">
+                                <MenuItem Header="{loc:Str Main_MenuFile}">
                                     <MenuItem Command="app:Cmd.Open" />
-                                    <MenuItem x:Name="RecentMenu" Header="{x:Static loc:Strings.Main_MenuOpenRecent}" />
+                                    <MenuItem x:Name="RecentMenu" Header="{loc:Str Main_MenuOpenRecent}" />
                                     <MenuItem Command="app:Cmd.NewWindow" />
                                     <MenuItem Command="app:Cmd.Combine" />
                                     <MenuItem Command="app:Cmd.Compare" />
@@ -131,18 +131,18 @@
                                     <MenuItem Command="app:Cmd.ReloadFromDisk" />
                                     <Separator />
                                     <MenuItem Command="app:Cmd.Print" />
-                                    <MenuItem Command="app:Cmd.PrintWithOptions" Header="{x:Static loc:Strings.Main_MenuPrintWithOptions}" />
+                                    <MenuItem Command="app:Cmd.PrintWithOptions" Header="{loc:Str Main_MenuPrintWithOptions}" />
                                     <MenuItem Command="app:Cmd.Scan" />
                                     <MenuItem Command="app:Cmd.ScanBacks" />
-                                    <MenuItem x:Name="InkvoltPrintMenu" Header="{x:Static loc:Strings.Main_MenuPrinterSettings}" Click="OnOpenInkvoltPrint" Visibility="Collapsed" />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuExport}">
-                                        <MenuItem Command="app:Cmd.ExportWord" Header="{x:Static loc:Strings.Main_MenuExportWord}" />
-                                        <MenuItem Command="app:Cmd.ExportExcel" Header="{x:Static loc:Strings.Main_MenuExportExcel}" />
-                                        <MenuItem Command="app:Cmd.ExportPowerPoint" Header="{x:Static loc:Strings.Main_MenuExportPowerPoint}" />
-                                        <MenuItem Command="app:Cmd.ExportHtml" Header="{x:Static loc:Strings.Main_MenuExportHtml}" />
-                                        <MenuItem Command="app:Cmd.ExportText" Header="{x:Static loc:Strings.Main_MenuExportText}" />
+                                    <MenuItem x:Name="InkvoltPrintMenu" Header="{loc:Str Main_MenuPrinterSettings}" Click="OnOpenInkvoltPrint" Visibility="Collapsed" />
+                                    <MenuItem Header="{loc:Str Main_MenuExport}">
+                                        <MenuItem Command="app:Cmd.ExportWord" Header="{loc:Str Main_MenuExportWord}" />
+                                        <MenuItem Command="app:Cmd.ExportExcel" Header="{loc:Str Main_MenuExportExcel}" />
+                                        <MenuItem Command="app:Cmd.ExportPowerPoint" Header="{loc:Str Main_MenuExportPowerPoint}" />
+                                        <MenuItem Command="app:Cmd.ExportHtml" Header="{loc:Str Main_MenuExportHtml}" />
+                                        <MenuItem Command="app:Cmd.ExportText" Header="{loc:Str Main_MenuExportText}" />
                                         <Separator />
-                                        <MenuItem Command="app:Cmd.ExportImages" Header="{x:Static loc:Strings.Main_MenuExportImages}" />
+                                        <MenuItem Command="app:Cmd.ExportImages" Header="{loc:Str Main_MenuExportImages}" />
                                     </MenuItem>
                                     <MenuItem Command="app:Cmd.Properties" />
                                     <MenuItem Command="app:Cmd.ProtectPassword" />
@@ -158,7 +158,7 @@
                                     <!-- No Alt+F4 beside it: that closes one window, Exit closes them all (4.9) -->
                                     <MenuItem Command="app:Cmd.Exit" />
                                 </MenuItem>
-                                <MenuItem Header="{x:Static loc:Strings.Main_MenuEdit}">
+                                <MenuItem Header="{loc:Str Main_MenuEdit}">
                                     <MenuItem x:Name="UndoMenu" Command="app:Cmd.Undo" />
                                     <MenuItem x:Name="RedoMenu" Command="app:Cmd.Redo" />
                                     <Separator />
@@ -175,23 +175,23 @@
                                     <MenuItem Command="app:Cmd.SearchFolders" />
                                     <MenuItem Command="app:Cmd.AskFolders" />
                                     <Separator />
-                                    <MenuItem x:Name="HandMenu" Command="app:Cmd.ToolHand" InputGestureText="{x:Static loc:Strings.Main_KeyH}" />
-                                    <MenuItem x:Name="SelectMenu" Command="app:Cmd.ToolSelect" InputGestureText="{x:Static loc:Strings.Main_KeyT}" />
-                                    <MenuItem x:Name="SnapshotMenu" Command="app:Cmd.ToolSnapshot" InputGestureText="{x:Static loc:Strings.Main_KeyG}" />
+                                    <MenuItem x:Name="HandMenu" Command="app:Cmd.ToolHand" InputGestureText="{loc:Str Main_KeyH}" />
+                                    <MenuItem x:Name="SelectMenu" Command="app:Cmd.ToolSelect" InputGestureText="{loc:Str Main_KeyT}" />
+                                    <MenuItem x:Name="SnapshotMenu" Command="app:Cmd.ToolSnapshot" InputGestureText="{loc:Str Main_KeyG}" />
                                     <Separator />
                                     <!-- Fill & Sign: type or mark on any page, handwritten signature (digital signing is under Review) -->
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuFillSign}">
-                                        <MenuItem x:Name="AddTextMenu" Command="app:Cmd.ToolAddText" InputGestureText="{x:Static loc:Strings.Main_KeyA}" />
-                                        <MenuItem x:Name="CheckMenu" Command="app:Cmd.ToolCheck" InputGestureText="{x:Static loc:Strings.Main_KeyK}" />
-                                        <MenuItem x:Name="CrossMenu" Command="app:Cmd.ToolCross" InputGestureText="{x:Static loc:Strings.Main_KeyX}" />
+                                    <MenuItem Header="{loc:Str Main_MenuFillSign}">
+                                        <MenuItem x:Name="AddTextMenu" Command="app:Cmd.ToolAddText" InputGestureText="{loc:Str Main_KeyA}" />
+                                        <MenuItem x:Name="CheckMenu" Command="app:Cmd.ToolCheck" InputGestureText="{loc:Str Main_KeyK}" />
+                                        <MenuItem x:Name="CrossMenu" Command="app:Cmd.ToolCross" InputGestureText="{loc:Str Main_KeyX}" />
                                         <MenuItem Command="app:Cmd.AddSignature" />
                                     </MenuItem>
                                     <MenuItem x:Name="EditContentMenu" Command="app:Cmd.EditContent" />
                                     <MenuItem Command="app:Cmd.TurnContent" />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuForms}">
+                                    <MenuItem Header="{loc:Str Main_MenuForms}">
                                         <MenuItem x:Name="PrepareFormMenu" Command="app:Cmd.PrepareForm" />
                                         <MenuItem Command="app:Cmd.DetectFields" />
-                                        <MenuItem Header="{x:Static loc:Strings.Main_MenuArrangeFields}">
+                                        <MenuItem Header="{loc:Str Main_MenuArrangeFields}">
                                             <MenuItem Command="app:Cmd.AlignLeft" />
                                             <MenuItem Command="app:Cmd.AlignCenter" />
                                             <MenuItem Command="app:Cmd.AlignRight" />
@@ -218,7 +218,7 @@
                                     <Separator />
                                     <MenuItem Command="app:Cmd.CommandPalette" />
                                 </MenuItem>
-                                <MenuItem Header="{x:Static loc:Strings.Main_MenuView}">
+                                <MenuItem Header="{loc:Str Main_MenuView}">
                                     <MenuItem Command="app:Cmd.ZoomIn" />
                                     <MenuItem Command="app:Cmd.ZoomOut" />
                                     <MenuItem Command="app:Cmd.ActualSize" />
@@ -235,7 +235,7 @@
                                     <Separator />
                                     <MenuItem x:Name="RulersMenu" Command="app:Cmd.ShowRulers" />
                                     <MenuItem x:Name="GridMenu" Command="app:Cmd.ShowGrid" />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuSnapping}">
+                                    <MenuItem Header="{loc:Str Main_MenuSnapping}">
                                         <MenuItem x:Name="SnapGuidesMenu" Command="app:Cmd.SnapToGuides" />
                                         <MenuItem x:Name="SnapGridMenu" Command="app:Cmd.SnapToGrid" />
                                         <MenuItem x:Name="SnapObjectsMenu" Command="app:Cmd.SnapToObjects" />
@@ -255,7 +255,7 @@
                                     <MenuItem Command="app:Cmd.NextComment" />
                                     <MenuItem Command="app:Cmd.PrevComment" />
                                     <Separator />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuSplitView}">
+                                    <MenuItem Header="{loc:Str Main_MenuSplitView}">
                                         <MenuItem x:Name="SplitHorizontalMenu" Command="app:Cmd.SplitHorizontal" />
                                         <MenuItem x:Name="SplitVerticalMenu" Command="app:Cmd.SplitVertical" />
                                         <MenuItem Command="app:Cmd.RemoveSplit" />
@@ -263,14 +263,14 @@
                                         <MenuItem Command="app:Cmd.SwitchPane" />
                                     </MenuItem>
                                     <MenuItem x:Name="NavPaneMenu" Command="app:Cmd.NavPane" />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuBookmarks}" Click="OnShowBookmarks" />
+                                    <MenuItem Header="{loc:Str Main_MenuBookmarks}" Click="OnShowBookmarks" />
                                     <MenuItem Command="app:Cmd.AddBookmark" />
                                     <MenuItem Command="app:Cmd.BookmarksFromHeadings" />
                                     <MenuItem x:Name="ReadAloudMenu" Command="app:Cmd.ReadAloud" />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuTheme}">
-                                        <MenuItem x:Name="ThemeSystemMenu" Header="{x:Static loc:Strings.Main_MenuThemeWindows}" Click="OnThemeMenu" Tag="System" />
-                                        <MenuItem x:Name="ThemeLightMenu" Header="{x:Static loc:Strings.Main_MenuThemeLight}" Click="OnThemeMenu" Tag="Light" />
-                                        <MenuItem x:Name="ThemeDarkMenu" Header="{x:Static loc:Strings.Main_MenuThemeDark}" Click="OnThemeMenu" Tag="Dark" />
+                                    <MenuItem Header="{loc:Str Main_MenuTheme}">
+                                        <MenuItem x:Name="ThemeSystemMenu" Header="{loc:Str Main_MenuThemeWindows}" Click="OnThemeMenu" Tag="System" />
+                                        <MenuItem x:Name="ThemeLightMenu" Header="{loc:Str Main_MenuThemeLight}" Click="OnThemeMenu" Tag="Light" />
+                                        <MenuItem x:Name="ThemeDarkMenu" Header="{loc:Str Main_MenuThemeDark}" Click="OnThemeMenu" Tag="Dark" />
                                     </MenuItem>
                                     <MenuItem Command="app:Cmd.ToggleDarkMode" />
                                     <MenuItem x:Name="DarkPagesMenu" Command="app:Cmd.DarkPages" />
@@ -278,7 +278,7 @@
                                     <MenuItem x:Name="HighlightFieldsMenu" Command="app:Cmd.HighlightFields" />
                                     <MenuItem Command="app:Cmd.FullScreen" />
                                 </MenuItem>
-                                <MenuItem Header="{x:Static loc:Strings.Main_MenuOrganize}">
+                                <MenuItem Header="{loc:Str Main_MenuOrganize}">
                                     <MenuItem x:Name="OrganizeMenu" Command="app:Cmd.Organize" />
                                     <Separator />
                                     <MenuItem Command="app:Cmd.RotateRight" />
@@ -315,7 +315,7 @@
                                     <Separator />
                                     <MenuItem Command="app:Cmd.Combine" />
                                 </MenuItem>
-                                <MenuItem Header="{x:Static loc:Strings.Main_MenuReview}">
+                                <MenuItem Header="{loc:Str Main_MenuReview}">
                                     <MenuItem Command="app:Cmd.ShowComments" />
                                     <MenuItem Command="app:Cmd.ShowAttachments" />
                                     <MenuItem Command="app:Cmd.ShowLayers" />
@@ -327,7 +327,7 @@
                                     <MenuItem Command="app:Cmd.Highlight" />
                                     <MenuItem Command="app:Cmd.Underline" />
                                     <MenuItem Command="app:Cmd.StrikeOut" />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuMarkAllMatches}">
+                                    <MenuItem Header="{loc:Str Main_MenuMarkAllMatches}">
                                         <MenuItem Command="app:Cmd.HighlightAllMatches" />
                                         <MenuItem Command="app:Cmd.UnderlineAllMatches" />
                                         <MenuItem Command="app:Cmd.StrikeOutAllMatches" />
@@ -337,14 +337,14 @@
                                     <MenuItem x:Name="NoteMenu" Command="app:Cmd.AddNote" />
                                     <MenuItem Command="app:Cmd.ReplyToComment" />
                                     <!-- Pen, highlighter, shapes, lines, text boxes: filled in code (MainWindow.BuildDrawMenu) -->
-                                    <MenuItem x:Name="DrawMenu" Header="{x:Static loc:Strings.Main_MenuDraw}" />
-                                    <MenuItem Command="app:Cmd.AddImage" InputGestureText="{x:Static loc:Strings.Main_KeyI}" />
+                                    <MenuItem x:Name="DrawMenu" Header="{loc:Str Main_MenuDraw}" />
+                                    <MenuItem Command="app:Cmd.AddImage" InputGestureText="{loc:Str Main_KeyI}" />
                                     <MenuItem Command="app:Cmd.AddImageFromClipboard" />
-                                    <MenuItem x:Name="LinkMenu" Command="app:Cmd.ToolLink" InputGestureText="{x:Static loc:Strings.Main_KeyN}" />
+                                    <MenuItem x:Name="LinkMenu" Command="app:Cmd.ToolLink" InputGestureText="{loc:Str Main_KeyN}" />
                                     <MenuItem Command="app:Cmd.LinkSelection" />
                                     <MenuItem Command="app:Cmd.LinkAddresses" />
-                                    <MenuItem Command="app:Cmd.AddStamp" InputGestureText="{x:Static loc:Strings.Main_KeyS}" />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuMeasure}">
+                                    <MenuItem Command="app:Cmd.AddStamp" InputGestureText="{loc:Str Main_KeyS}" />
+                                    <MenuItem Header="{loc:Str Main_MenuMeasure}">
                                         <MenuItem Command="app:Cmd.MeasureDistance" />
                                         <MenuItem Command="app:Cmd.MeasurePerimeter" />
                                         <MenuItem Command="app:Cmd.MeasureArea" />
@@ -357,14 +357,14 @@
                                     <MenuItem Command="app:Cmd.ImportComments" />
                                     <MenuItem Command="app:Cmd.SummarizeComments" />
                                     <Separator />
-                                    <MenuItem x:Name="AttachMenu" Header="{x:Static loc:Strings.Main_MenuAttachFile}" Click="OnAttachFile" />
+                                    <MenuItem x:Name="AttachMenu" Header="{loc:Str Main_MenuAttachFile}" Click="OnAttachFile" />
                                     <MenuItem Command="app:Cmd.RecognizeText" />
                                     <MenuItem Command="app:Cmd.ReviewSuspectWords" />
                                     <MenuItem Command="app:Cmd.MakeTextEditable" />
                                     <Separator />
                                     <MenuItem x:Name="RedactMenu" Command="app:Cmd.Redact" />
-                                    <MenuItem x:Name="RedactTextMenu" Header="{x:Static loc:Strings.Main_MenuMarkSelectedText}" Click="OnRedactText" />
-                                    <MenuItem x:Name="RedactHitsMenu" Header="{x:Static loc:Strings.Main_MenuMarkSearchMatches}" Click="OnRedactHits" />
+                                    <MenuItem x:Name="RedactTextMenu" Header="{loc:Str Main_MenuMarkSelectedText}" Click="OnRedactText" />
+                                    <MenuItem x:Name="RedactHitsMenu" Header="{loc:Str Main_MenuMarkSearchMatches}" Click="OnRedactHits" />
                                     <MenuItem Command="app:Cmd.RedactPatterns" />
                                     <MenuItem Command="app:Cmd.SuggestRedactions" />
                                     <MenuItem x:Name="ApplyRedactMenu" Command="app:Cmd.ApplyRedactions" />
@@ -377,7 +377,7 @@
                                     <MenuItem Command="app:Cmd.ReadingOrder" />
                                     <Separator />
                                     <!-- Bring your own AI: off by default (AiActions, DocumentTab.Ai) -->
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuAiAssistant}">
+                                    <MenuItem Header="{loc:Str Main_MenuAiAssistant}">
                                         <MenuItem Command="app:Cmd.AiSummarize" />
                                         <MenuItem Command="app:Cmd.AiSummaryAudio" />
                                         <MenuItem Command="app:Cmd.AiAsk" />
@@ -392,23 +392,23 @@
                                         <MenuItem Command="app:Cmd.AiSettings" />
                                     </MenuItem>
                                 </MenuItem>
-                                <MenuItem Header="{x:Static loc:Strings.Main_MenuHelp}">
+                                <MenuItem Header="{loc:Str Main_MenuHelp}">
                                     <MenuItem Command="app:Cmd.Shortcuts" />
                                     <MenuItem Command="app:Cmd.CommandPalette" />
                                     <MenuItem Command="app:Cmd.WhatsNew" />
                                     <MenuItem Command="app:Cmd.ReportProblem" />
                                     <MenuItem Command="app:Cmd.CheckForUpdates" />
                                     <MenuItem Command="app:Cmd.InkvoltPro" />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuOpenLogFolder}" Click="OnOpenLog" />
+                                    <MenuItem Header="{loc:Str Main_MenuOpenLogFolder}" Click="OnOpenLog" />
                                     <Separator />
-                                    <MenuItem Header="{x:Static loc:Strings.Main_MenuAbout}" Click="OnAbout" />
+                                    <MenuItem Header="{loc:Str Main_MenuAbout}" Click="OnAbout" />
                                 </MenuItem>
                             </Menu>
                             <!-- Tooltips name the action; the shortcut is added from the command's own gestures (Cmd.AddShortcutsToTips).
                                  Letter keys (H, T, G, A, K, X and the drawing tools') are page-view keys, not commands, so they are written here. -->
                             <!-- Without a document only Combine applies; with one it moves into the document commands -->
                             <Button x:Name="NoDocCombineButton" DockPanel.Dock="Left" Style="{StaticResource IconButton}" Command="app:Cmd.Combine"
-                                    ToolTip="{x:Static loc:Strings.Main_CombineTip}" Content="&#xE8F1;" />
+                                    ToolTip="{loc:Str Main_CombineTip}" Content="&#xE8F1;" />
                             <Border x:Name="DocCommandsSeparator" DockPanel.Dock="Left" Style="{StaticResource BarSeparator}" />
                             <!-- The command bar (CommandBarLayout in Core: groups, order, priorities): save and undo as icons, then labeled
                                  groups that drop a menu of their tools; what doesn't fit, and the page commands, are in "…" with
@@ -419,14 +419,14 @@
                                         <MenuItem Command="app:Cmd.CustomizeBar" />
                                     </ContextMenu>
                                 </app:ToolbarPanel.ContextMenu>
-                                <Button Tag="Save" Style="{StaticResource IconButton}" Command="app:Cmd.Save" ToolTip="{x:Static loc:Strings.Common_Save}" Content="&#xE74E;" />
-                                <Button Tag="Print" Style="{StaticResource IconButton}" Command="app:Cmd.Print" ToolTip="{x:Static loc:Strings.Common_Print}" Content="&#xE749;" />
-                                <Button x:Name="UndoButton" Tag="Undo" Style="{StaticResource IconButton}" Command="app:Cmd.Undo" ToolTip="{x:Static loc:Strings.Common_Undo}" Content="&#xE7A7;" />
-                                <Button x:Name="RedoButton" Tag="Redo" Style="{StaticResource IconButton}" Command="app:Cmd.Redo" ToolTip="{x:Static loc:Strings.Common_Redo}" Content="&#xE7A6;" />
+                                <Button Tag="Save" Style="{StaticResource IconButton}" Command="app:Cmd.Save" ToolTip="{loc:Str Common_Save}" Content="&#xE74E;" />
+                                <Button Tag="Print" Style="{StaticResource IconButton}" Command="app:Cmd.Print" ToolTip="{loc:Str Common_Print}" Content="&#xE749;" />
+                                <Button x:Name="UndoButton" Tag="Undo" Style="{StaticResource IconButton}" Command="app:Cmd.Undo" ToolTip="{loc:Str Common_Undo}" Content="&#xE7A7;" />
+                                <Button x:Name="RedoButton" Tag="Redo" Style="{StaticResource IconButton}" Command="app:Cmd.Redo" ToolTip="{loc:Str Common_Redo}" Content="&#xE7A6;" />
                                 <Border Style="{StaticResource BarSeparator}" />
                                 <!-- Hand, Select text, Snapshot: named after the one in use -->
                                 <ToggleButton x:Name="PointerButton" Tag="Pointer" Style="{StaticResource CommandButton}" Click="OnBarGroupClick"
-                                              ToolTip="{x:Static loc:Strings.Main_PointerTip}" AutomationProperties.Name="{x:Static loc:Strings.Main_PointerTools}">
+                                              ToolTip="{loc:Str Main_PointerTip}" AutomationProperties.Name="{loc:Str Main_PointerTools}">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock x:Name="PointerIcon" Style="{StaticResource Icon}" Text="&#xE7C9;" FontSize="15" />
                                         <TextBlock Style="{StaticResource Icon}" Text="&#xE70D;" FontSize="9" Margin="6,2,0,0" />
@@ -435,7 +435,7 @@
                                 <Border Style="{StaticResource BarSeparator}" />
                                 <!-- The groups, Edit to Scan & OCR, are split buttons built from CommandBarLayout's table (BuildBarGroups) -->
                                 <Button x:Name="MoreButton" app:ToolbarPanel.IsOverflowButton="True" Style="{StaticResource IconButton}" Content="&#xE712;"
-                                        ToolTip="{x:Static loc:Strings.Main_MoreCommandsTip}" AutomationProperties.Name="{x:Static loc:Strings.Main_MoreCommands}" Click="OnMoreClick" />
+                                        ToolTip="{loc:Str Main_MoreCommandsTip}" AutomationProperties.Name="{loc:Str Main_MoreCommands}" Click="OnMoreClick" />
                             </app:ToolbarPanel>
                         </DockPanel>
                     </DockPanel>
@@ -474,8 +474,8 @@
                             <StackPanel Orientation="Horizontal">
                                 <Image Source="InkvoltPdfLogo.png" Width="56" Height="56" RenderOptions.BitmapScalingMode="HighQuality" />
                                 <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{x:Static loc:Strings.Main_ProductName}" Style="{DynamicResource TitleTextBlockStyle}" />
-                                    <TextBlock Text="{x:Static loc:Strings.Start_Tagline}" Style="{StaticResource Caption}" FontSize="14" Margin="0,2,0,0" />
+                                    <TextBlock Text="{loc:Str Main_ProductName}" Style="{DynamicResource TitleTextBlockStyle}" />
+                                    <TextBlock Text="{loc:Str Start_Tagline}" Style="{StaticResource Caption}" FontSize="14" Margin="0,2,0,0" />
                                 </StackPanel>
                             </StackPanel>
 
@@ -484,65 +484,65 @@
                                     <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="&#xE8E5;" FontSize="28" Margin="0,0,16,0"
                                                Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                                     <StackPanel>
-                                        <TextBlock Text="{x:Static loc:Strings.Main_OpenAFile}" FontSize="15" FontWeight="SemiBold" />
-                                        <TextBlock Text="{x:Static loc:Strings.Start_OpenDetail}" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                        <TextBlock Text="{loc:Str Main_OpenAFile}" FontSize="15" FontWeight="SemiBold" />
+                                        <TextBlock Text="{loc:Str Start_OpenDetail}" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
                                     </StackPanel>
                                 </DockPanel>
                             </Button>
 
-                            <TextBlock Text="{x:Static loc:Strings.Start_Tools}" Style="{DynamicResource SubtitleTextBlockStyle}" Margin="0,32,0,6" />
+                            <TextBlock Text="{loc:Str Start_Tools}" Style="{DynamicResource SubtitleTextBlockStyle}" Margin="0,32,0,6" />
                             <!-- The tools people look for first; the rest are in the menus and Ctrl+K -->
                             <UniformGrid x:Name="ToolGrid" Columns="4" Margin="-4,0,-4,0">
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.ToolAddText}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolFillSign}" Detail="{x:Static loc:Strings.Start_ToolFillSignDetail}" Glyph="&#xE76D;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolFillSign}" Detail="{loc:Str Start_ToolFillSignDetail}" Glyph="&#xE76D;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.EditContent}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolEditText}" Detail="{x:Static loc:Strings.Start_ToolEditTextDetail}" Glyph="&#xE70F;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolEditText}" Detail="{loc:Str Start_ToolEditTextDetail}" Glyph="&#xE70F;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.ExportWord}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolExportWord}" Detail="{x:Static loc:Strings.Start_ToolExportWordDetail}" Glyph="&#xEDE1;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolExportWord}" Detail="{loc:Str Start_ToolExportWordDetail}" Glyph="&#xEDE1;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.Combine}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolCombine}" Detail="{x:Static loc:Strings.Start_ToolCombineDetail}" Glyph="&#xE8F1;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolCombine}" Detail="{loc:Str Start_ToolCombineDetail}" Glyph="&#xE8F1;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.Compare}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolCompare}" Detail="{x:Static loc:Strings.Start_ToolCompareDetail}" Glyph="&#xE7C4;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolCompare}" Detail="{loc:Str Start_ToolCompareDetail}" Glyph="&#xE7C4;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.ReduceSize}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolReduceSize}" Detail="{x:Static loc:Strings.Start_ToolReduceSizeDetail}" Glyph="&#xE73F;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolReduceSize}" Detail="{loc:Str Start_ToolReduceSizeDetail}" Glyph="&#xE73F;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.ProtectPassword}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolProtect}" Detail="{x:Static loc:Strings.Start_ToolProtectDetail}" Glyph="&#xE72E;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolProtect}" Detail="{loc:Str Start_ToolProtectDetail}" Glyph="&#xE72E;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.Redact}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Main_Redact}" Detail="{x:Static loc:Strings.Start_ToolRedactDetail}" Glyph="&#xE73B;" />
+                                    <app:StartTool Title="{loc:Str Main_Redact}" Detail="{loc:Str Start_ToolRedactDetail}" Glyph="&#xE73B;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.RecognizeText}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolOcr}" Detail="{x:Static loc:Strings.Start_ToolOcrDetail}" Glyph="&#xE8C1;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolOcr}" Detail="{loc:Str Start_ToolOcrDetail}" Glyph="&#xE8C1;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.Organize}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolOrganize}" Detail="{x:Static loc:Strings.Start_ToolOrganizeDetail}" Glyph="&#xE8B3;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolOrganize}" Detail="{loc:Str Start_ToolOrganizeDetail}" Glyph="&#xE8B3;" />
                                 </Button>
                                 <Button Style="{StaticResource ToolCard}" Click="OnToolCard" Tag="{x:Static app:Cmd.Batch}">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolBatch}" Detail="{x:Static loc:Strings.Start_ToolBatchDetail}" Glyph="&#xE762;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolBatch}" Detail="{loc:Str Start_ToolBatchDetail}" Glyph="&#xE762;" />
                                 </Button>
                                 <Button x:Name="CreateCard" Style="{StaticResource ToolCard}" Click="OnCreateCard">
-                                    <app:StartTool Title="{x:Static loc:Strings.Start_ToolCreate}" Detail="{x:Static loc:Strings.Start_ToolCreateDetail}" Glyph="&#xE8A5;" />
+                                    <app:StartTool Title="{loc:Str Start_ToolCreate}" Detail="{loc:Str Start_ToolCreateDetail}" Glyph="&#xE8A5;" />
                                     <Button.ContextMenu>
                                         <ContextMenu>
-                                            <MenuItem x:Name="CreateOfficeMenu" Command="app:Cmd.CreateFromOffice" Header="{x:Static loc:Strings.Start_CreateFromOffice}" Visibility="Collapsed" />
-                                            <MenuItem Command="app:Cmd.CreateFromWeb" Header="{x:Static loc:Strings.Start_CreateFromWeb}" />
-                                            <MenuItem Command="app:Cmd.NewFromImages" Header="{x:Static loc:Strings.Start_CreateFromImages}" />
-                                            <MenuItem Command="app:Cmd.NewFromClipboard" Header="{x:Static loc:Strings.Start_CreateFromClipboard}" />
-                                            <MenuItem Command="app:Cmd.Scan" Header="{x:Static loc:Strings.Start_CreateFromScanner}" />
+                                            <MenuItem x:Name="CreateOfficeMenu" Command="app:Cmd.CreateFromOffice" Header="{loc:Str Start_CreateFromOffice}" Visibility="Collapsed" />
+                                            <MenuItem Command="app:Cmd.CreateFromWeb" Header="{loc:Str Start_CreateFromWeb}" />
+                                            <MenuItem Command="app:Cmd.NewFromImages" Header="{loc:Str Start_CreateFromImages}" />
+                                            <MenuItem Command="app:Cmd.NewFromClipboard" Header="{loc:Str Start_CreateFromClipboard}" />
+                                            <MenuItem Command="app:Cmd.Scan" Header="{loc:Str Start_CreateFromScanner}" />
                                         </ContextMenu>
                                     </Button.ContextMenu>
                                 </Button>
                             </UniformGrid>
 
                             <DockPanel x:Name="RecentHeader" Margin="0,32,0,10">
-                                <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="{x:Static loc:Strings.Start_ClearList}" Click="OnClearRecent" />
-                                <TextBlock Text="{x:Static loc:Strings.Start_Recent}" Style="{DynamicResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
+                                <Button DockPanel.Dock="Right" Style="{StaticResource TextButton}" Content="{loc:Str Start_ClearList}" Click="OnClearRecent" />
+                                <TextBlock Text="{loc:Str Start_Recent}" Style="{DynamicResource SubtitleTextBlockStyle}" VerticalAlignment="Center" />
                             </DockPanel>
                             <ItemsControl x:Name="RecentList">
                                 <ItemsControl.ItemsPanel>
@@ -557,11 +557,11 @@
                                                 AutomationProperties.Name="{Binding Name}">
                                             <Button.ContextMenu>
                                                 <ContextMenu>
-                                                    <MenuItem Header="{x:Static loc:Strings.Start_RecentOpen}" Click="OnRecentMenuOpen" Tag="{Binding Path}" />
-                                                    <MenuItem Header="{x:Static loc:Strings.Start_RecentOpenNewWindow}" Click="OnRecentMenuOpenNewWindow" Tag="{Binding Path}" />
-                                                    <MenuItem Header="{x:Static loc:Strings.Start_RecentShowInFolder}" Click="OnRecentMenuShow" Tag="{Binding Path}" />
+                                                    <MenuItem Header="{loc:Str Start_RecentOpen}" Click="OnRecentMenuOpen" Tag="{Binding Path}" />
+                                                    <MenuItem Header="{loc:Str Start_RecentOpenNewWindow}" Click="OnRecentMenuOpenNewWindow" Tag="{Binding Path}" />
+                                                    <MenuItem Header="{loc:Str Start_RecentShowInFolder}" Click="OnRecentMenuShow" Tag="{Binding Path}" />
                                                     <Separator />
-                                                    <MenuItem Header="{x:Static loc:Strings.Start_RecentRemove}" Click="OnRecentMenuRemove" Tag="{Binding Path}" />
+                                                    <MenuItem Header="{loc:Str Start_RecentRemove}" Click="OnRecentMenuRemove" Tag="{Binding Path}" />
                                                 </ContextMenu>
                                             </Button.ContextMenu>
                                             <StackPanel>
@@ -583,7 +583,7 @@
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                             <StackPanel x:Name="NoRecent" Visibility="Collapsed" Margin="0,32,0,0">
-                                <TextBlock Text="{x:Static loc:Strings.Start_RecentEmpty}" Style="{StaticResource Caption}" />
+                                <TextBlock Text="{loc:Str Start_RecentEmpty}" Style="{StaticResource Caption}" />
                                 <!-- First-run tip: the Tools grid shows the main tools; the command palette reaches everything else -->
                                 <Border Margin="0,24,0,0" Padding="16,12" CornerRadius="6" BorderThickness="1" HorizontalAlignment="Left"
                                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}">
@@ -591,8 +591,8 @@
                                         <TextBlock DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="&#xE82F;" FontSize="20" Margin="0,0,12,0"
                                                    VerticalAlignment="Top" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                                         <TextBlock TextWrapping="Wrap" MaxWidth="640">
-                                            <Run FontWeight="SemiBold" Text="{x:Static loc:Strings.Start_NewHere}" />
-                                            <Run Text="{x:Static loc:Strings.Start_NewHereText}" />
+                                            <Run FontWeight="SemiBold" Text="{loc:Str Start_NewHere}" />
+                                            <Run Text="{loc:Str Start_NewHereText}" />
                                         </TextBlock>
                                     </DockPanel>
                                 </Border>
@@ -606,7 +606,7 @@
                             Background="{DynamicResource SmokeFillColorDefaultBrush}">
                         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource Icon}" Text="&#xE896;" FontSize="40" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                            <TextBlock x:Name="DropText" Text="{x:Static loc:Strings.Main_DropToOpen}" FontSize="18" FontWeight="SemiBold" Margin="0,12,0,0" HorizontalAlignment="Center" />
+                            <TextBlock x:Name="DropText" Text="{loc:Str Main_DropToOpen}" FontSize="18" FontWeight="SemiBold" Margin="0,12,0,0" HorizontalAlignment="Center" />
                         </StackPanel>
                     </Border>
 
@@ -624,9 +624,9 @@
                             <DockPanel>
                                 <Grid DockPanel.Dock="Top">
                                     <TextBox x:Name="PaletteBox" FontSize="15" Padding="10,8"
-                                             AutomationProperties.Name="{x:Static loc:Strings.Palette_Placeholder}" />
+                                             AutomationProperties.Name="{loc:Str Palette_Placeholder}" />
                                     <!-- Placeholder: shown while the box is empty -->
-                                    <TextBlock Text="{x:Static loc:Strings.Palette_Placeholder}" FontSize="15" Margin="13,0,0,0" VerticalAlignment="Center"
+                                    <TextBlock Text="{loc:Str Palette_Placeholder}" FontSize="15" Margin="13,0,0,0" VerticalAlignment="Center"
                                                IsHitTestVisible="False">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock" BasedOn="{StaticResource Caption}">
@@ -641,12 +641,12 @@
                                     </TextBlock>
                                 </Grid>
                                 <TextBlock DockPanel.Dock="Bottom" Margin="6,8,6,2" FontSize="11" Style="{StaticResource Caption}"
-                                           Text="{x:Static loc:Strings.Palette_Hint}" />
+                                           Text="{loc:Str Palette_Hint}" />
                                 <!-- Nothing matches: say so, and what to try (PaletteText) -->
                                 <TextBlock x:Name="PaletteEmpty" DockPanel.Dock="Top" Margin="12,14,12,6" TextWrapping="Wrap" Visibility="Collapsed"
                                            AutomationProperties.LiveSetting="Polite" />
                                 <ListBox x:Name="PaletteList" MaxHeight="420" Margin="0,8,0,0" BorderThickness="0" Background="Transparent" ItemContainerStyle="{StaticResource SubtleListItem}"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{x:Static loc:Strings.Main_Commands}">
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="{loc:Str Main_Commands}">
                                     <ListBox.ItemTemplate>
                                         <DataTemplate DataType="{x:Type app:PaletteItem}">
                                             <DockPanel Margin="2,3">
