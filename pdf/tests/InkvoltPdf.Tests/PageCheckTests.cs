@@ -1017,6 +1017,42 @@ public sealed class PageCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task APreviewWaitsForTheCheckProcessRunningAndStartsNoOther()
+    {
+        // The start page's previews are drawn while a document's page may be in its check: they wait for that process
+        // rather than start a second (some 50 MB and a second of processor time).
+        var path = Path.Combine(Path.GetTempPath(), $"inkvolt-check-{Guid.NewGuid():N}.pdf");
+        File.WriteAllBytes(path, ThreePages(Drawn, ""));
+        using var app = PageChecks.UseForTests(_plan);
+        try
+        {
+            using var busy = Open(Core2Pdf.Build([
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>",
+                Core2Pdf.Stream(Encoding.Latin1.GetString(TwiceTo4Gb.Value), "/Filter [/FlateDecode /FlateDecode]"),
+            ]));
+            var refused = Task.Run(() => Assert.Throws<PageRefusedException>(() => busy.Render(0, 0.5)));
+            var since = Stopwatch.StartNew();
+            while (_plan.ChecksRun < 1 && since.Elapsed < Timing.Limit(Slack)) Thread.Sleep(10);
+            using (var preview = PdfEngine.OpenPreview(path)!)
+            {
+                var drawn = Task.Run(() => preview.Render(0, 0.1));
+                Thread.Sleep(500);
+                Assert.Single(_plan.Pids);
+                Assert.False(drawn.IsCompleted);
+                await refused;
+                await drawn.WaitAsync(Timing.Limit(Limit + Slack));
+                Assert.Equal(PageVerdict.Fine, preview.VerdictOf(0));
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void EnginesThatDrawNothingCheckNothingAndThumbnailsShareOneProcess()
     {
         var paths = Enumerable.Range(0, 3).Select(_ => Path.Combine(Path.GetTempPath(), $"inkvolt-check-{Guid.NewGuid():N}.pdf")).ToList();

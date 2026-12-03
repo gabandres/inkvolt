@@ -198,7 +198,7 @@ public sealed partial class PdfEngine
         if (_checkedBy is not null) return _checkedBy;
         if (_source is null || (CheckPlan ?? PageChecks.Plan) is not { } plan) return null;
         _checkedBy = plan;
-        _checked = new CheckedDocument(_source.Data, _source.Path, _source.Type, _pages.Length, _pages);
+        _checked = new CheckedDocument(_source.Data, _source.Path, _source.Type, _pages.Length, _pages) { Preview = !_checkAhead };
         _checking = new CheckRequest?[_pages.Length];
         Volatile.Write(ref _verdicts, new byte[_pages.Length]);
         return plan;

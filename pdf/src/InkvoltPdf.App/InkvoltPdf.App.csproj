@@ -64,6 +64,14 @@
     <Resource Include="..\..\WHATS-NEW.md" Link="WHATS-NEW.md" />
     <Resource Include="..\..\WHATS-NEW.es.md" Link="WHATS-NEW.es.md" />
   </ItemGroup>
+  <!-- ReadyToRun, when a publish asks for it (the Store package: packaging/pack-msix.ps1): the app's and its libraries' code
+       compiled ahead, so a launch and each worker it starts (page checks, Find, the folder index) JIT less. Left out: the
+       Windows SDK projection (25 MB grows to 62 MB, for the few WinRT calls the app makes) and the WebView2 SDK (web pages
+       only). -->
+  <ItemGroup>
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
+    <PublishReadyToRunExclude Include="Microsoft.Web.WebView2.Core.dll;Microsoft.Web.WebView2.Wpf.dll;Microsoft.Web.WebView2.WinForms.dll" />
+  </ItemGroup>
   <ItemGroup>
     <!-- WebView2 SDK (BSD-3-Clause): PDF from Web Page, rendered by the WebView2 runtime that Windows provides (not bundled) -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
