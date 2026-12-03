@@ -650,12 +650,18 @@ public sealed partial class PrinterViewModel : ObservableObject, IDisposable
         if (SelectedSection == PhotosSection) Photos.Shown();
     }
 
+    /// <summary>
+    /// The live connection loop starts, unless the window is in the notification area (<see cref="Resume"/> starts it then). Its
+    /// Windows queue is looked up either way: a printer started hidden (with Windows) would otherwise be taken as having one, never
+    /// offering Set up nor routing straight to the printer, until the app started again.
+    /// </summary>
     public void Start()
     {
-        if (_loop is not null || _suspended) return;
+        if (_loop is not null) return;
+        if (_pc.HasWindowsQueues && IsNetworkPrinter) _ = RefreshQueueAsync();
+        if (_suspended) return;
         _loop = new CancellationTokenSource();
         _ = Run(_loop.Token, reuse: false);
-        if (_pc.HasWindowsQueues && IsNetworkPrinter) _ = RefreshQueueAsync();
     }
 
     /// <summary>Each status read (or failure to reach the printer): the tray's alerts (Tray/TrayController) follow these.</summary>
