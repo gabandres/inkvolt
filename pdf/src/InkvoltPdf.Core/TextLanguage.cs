@@ -18,7 +18,7 @@ public static class TextLanguage
     public const int MinWords = 4;
 
     /// <summary>Weighted small words (and letters) the winner needs at least.</summary>
-    private const double MinScore = 2.5;
+    private const double MinScore = 2.0;
 
     /// <summary>The winner's score over the runner-up's at least: less is "as much one as the other".</summary>
     private const double MinLead = 1.5;

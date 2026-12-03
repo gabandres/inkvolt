@@ -23,6 +23,7 @@ public class TextLanguageTests
     [Theory]
     [InlineData(Spanish, "es")]
     [InlineData("¿Dónde está la oficina? El señor García llamó por teléfono y dejó un mensaje para usted.", "es")]
+    [InlineData("Formulario de prueba hola esta es una prueba", "es")] // a few words typed after a heading
     [InlineData("Please send the signed form back to the office by the end of the week, and keep a copy for your records.", "en")]
     [InlineData("Nous vous remercions de votre demande et nous allons vous répondre dans les plus brefs délais.", "fr")]
     [InlineData("Não foi possível enviar o documento porque o arquivo está com um problema; por favor, tente de novo mais tarde.", "pt")]
