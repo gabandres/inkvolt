@@ -398,6 +398,12 @@ internal sealed class CheckedDocument(byte[]? data, string? path, InputFileTypes
     /// <summary>Each page's size as this process reads it, which a picture from a check process must match; null: no pictures are asked for.</summary>
     public IReadOnlyList<PageGeometry>? Sizes { get; } = sizes is not null && sizes.Count == pages ? sizes : null;
 
+    /// <summary>
+    /// A preview's document (the start page's recent files, Batch's thumbnails): its pages wait for a check process that is
+    /// running rather than start another (some 50 MB and a second of processor time each).
+    /// </summary>
+    public bool Preview { get; init; }
+
     private volatile bool _pictureLate;
 
     /// <summary>
@@ -695,8 +701,10 @@ internal sealed class PageCheckPlan(string exe, IReadOnlyList<string> args) : ID
             _queue.AddLast(request);
             var idle = _links.Count(IsIdle);
             // A second process starts before it takes a page: meanwhile the one running checks what is queued (a page of
-            // text in some 15 ms, against the 200 ms a process takes to start and open the document).
-            if (idle < _queue.Count && _links.Count < Cap() && !Pausing()) StartLink(now: _links.Count > 0);
+            // text in some 15 ms, against the 200 ms a process takes to start and open the document). A preview's page
+            // never starts a second.
+            if (idle < _queue.Count && _links.Count < Cap() && !Pausing() && !(doc.Preview && _links.Count > 0))
+                StartLink(now: _links.Count > 0);
             Monitor.PulseAll(_gate);
         }
         return request;

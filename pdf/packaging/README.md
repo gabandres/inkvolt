@@ -52,8 +52,9 @@ What it does:
 
 1. Restores `Microsoft.Windows.SDK.BuildTools` (version in `packaging/tools/BuildTools.csproj`) into the NuGet cache and uses its
    `makeappx`, `makepri` and `signtool`. No Windows SDK install.
-2. `dotnet publish` per architecture: Release, self-contained, folder layout (not single-file), version = `-Version`.
-   Checks that the MuPDF and HarfBuzz natives are there.
+2. `dotnet publish` per architecture: Release, self-contained, folder layout (not single-file), version = `-Version`,
+   ReadyToRun (the code compiled ahead, less JIT at each launch and in each worker; the Windows SDK projection and
+   WebView2 are left out, `PublishReadyToRunExclude` in the App csproj). Checks that the MuPDF and HarfBuzz natives are there.
 3. Stages `publish/msix/layout/<arch>`: the publish output, `Assets/`, `resources.pri` (makepri index of the qualified
    images), `THIRD-PARTY-NOTICES.md`, and `AppxManifest.xml` filled from `AppxManifest.template.xml`.
 4. `makeappx pack` per architecture (this also validates the manifest), `makeappx bundle`, then zips the bundle as

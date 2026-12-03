@@ -123,7 +123,8 @@ public partial class App : Application
             ClosingAll = true;
             Hub.CloseAllStarting();
         };
-        JumpListTasks.Set();
+        // Once the app is idle (after the window's first frame): the packaged jump list loads the Windows SDK projection.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, JumpListTasks.Set);
         // Conversion launches that gave up on this copy while it didn't answer left their files: converted here.
         var dropped = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
         dropped.Tick += (_, _) =>
@@ -365,10 +366,15 @@ public partial class App : Application
         window.Show();
         if (_instance!.IsOwner && !_foldersStarted)
         {
-            // A fallback copy would only find the folders locked.
-            _foldersStarted = true;
-            FolderWatches.StartSaved();
-            FolderSearches.StartSaved();
+            // A fallback copy would only find the folders locked. Started once the window has drawn: their first scans
+            // needn't take processor time from the first page.
+            window.AfterFirstFrame(() =>
+            {
+                if (_foldersStarted) return;
+                _foldersStarted = true;
+                FolderWatches.StartSaved();
+                FolderSearches.StartSaved();
+            });
         }
         _ = OpenStartupFilesAsync(window, args, reopenLast);
     }
