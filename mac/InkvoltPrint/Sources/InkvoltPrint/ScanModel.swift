@@ -1028,24 +1028,36 @@ final class ScanModel {
         store.keepSoon(kept) { images[$0] ?? [] }
     }
 
-    /// Pages a run that didn't end cleanly left for this printer: back into the review.
-    func restore(_ left: LeftOverScan) {
-        var restored = ScanPages(restoring: left.scan)
-        for p in restored.pages {
-            if let data = FileManager.default.contents(atPath: left.pagePath(KeptPage(p.id, dpi: p.dpi, ocr: false))) {
-                images[p.id] = [UInt8](data)
-            } else {
-                restored.delete(p.id)
+    /// Pages a run that didn't end cleanly left for this printer: read on a worker (on the main thread a feeder's worth held
+    /// the window up), then back into the review; the left-over copy goes once the run's own has them.
+    func restore(_ left: LeftOverScan) async {
+        let (restored, read): (ScanPages, [String: [UInt8]]) = await offPool {
+            var restored = ScanPages(restoring: left.scan)
+            var read: [String: [UInt8]] = [:]
+            for p in restored.pages {
+                if let data = FileManager.default.contents(atPath: left.pagePath(KeptPage(p.id, dpi: p.dpi, ocr: false))) {
+                    read[p.id] = [UInt8](data)
+                } else {
+                    restored.delete(p.id)
+                }
             }
+            return (restored, read)
         }
         if pages.isEmpty { pages.keepSeparators = keepSeparators }
         for var p in restored.pages {
-            p.tooLargeToEdit = images[p.id].map(Self.tooLargeToEdit) ?? false
+            guard let jpeg = read[p.id] else { continue }
+            images[p.id] = jpeg
+            p.tooLargeToEdit = Self.tooLargeToEdit(jpeg)
             pages.add(p)
         }
-        ScanRecoveryStore.remove(left)
         keep()
-        for p in pages.pages { refreshThumbnail(p.id) }
+        let store = app.scanStore
+        _ = await offPool { () -> Bool in
+            store?.flush() // kept in this run's folder first
+            ScanRecoveryStore.remove(left)
+            return true
+        }
+        for p in restored.pages { refreshThumbnail(p.id) }
         status = pages.summary
     }
 

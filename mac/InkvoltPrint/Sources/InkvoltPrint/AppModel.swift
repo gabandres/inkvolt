@@ -260,8 +260,15 @@ final class AppModel {
         started = true
         for p in printers { p.start() }
         if !isDemo {
-            ScanRecoveryStore.discardEmpty(Self.scansFolder.path)
-            leftOverScans = ScanRecoveryStore.findLeftOver(Self.scansFolder.path)
+            // Scans a run left, looked for on a worker (folders listed, lists read): offered on their Scan tab once found.
+            let folder = Self.scansFolder.path
+            Task { [weak self] in
+                let found = await offPool { () -> [LeftOverScan] in
+                    ScanRecoveryStore.discardEmpty(folder)
+                    return ScanRecoveryStore.findLeftOver(folder)
+                }
+                self?.leftOverScans += found
+            }
             _ = scanStore
         }
         ticking = Task { [weak self] in

@@ -75,7 +75,7 @@ struct ScanView: View {
         VStack(spacing: 0) {
             ForEach(leftOver, id: \.listPath) { left in
                 RestoreBanner(left: left) {
-                    scan.restore(left)
+                    Task { await scan.restore(left) }
                     app.leftOverScans.removeAll { $0.listPath == left.listPath }
                 } discard: {
                     ScanRecoveryStore.remove(left)
