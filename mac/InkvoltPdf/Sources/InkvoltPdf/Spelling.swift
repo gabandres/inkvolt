@@ -55,16 +55,35 @@ enum SpellCheck {
     /// Settings › "Check spelling as I type".
     static var on: Bool { AppSettings.spellCheck }
 
-    /// The spell checker for text typed into a document whose text is in `documentLanguage` (nil: it doesn't say), one per
-    /// language for the app's session (so Ignore holds everywhere); nil when spell check is off or the Mac has a dictionary
-    /// for none of the languages tried.
-    static func checker(_ documentLanguage: String?) -> SpellChecker? {
+    /// The languages the Mac has a dictionary for, as language tags ("es-MX"), read once.
+    private static var available: [String]?
+
+    private static var availableLanguages: [String] {
+        if let known = available { return known }
+        let tags = NSSpellChecker.shared.availableLanguages.map { $0.replacingOccurrences(of: "_", with: "-") }
+        available = tags
+        return tags
+    }
+
+    /// The spell checker for `text` typed into a document whose text is in `documentLanguage` (nil: it doesn't say): the
+    /// text's own language when it tells (`TextLanguage`: Spanish typed in an English interface is checked in Spanish),
+    /// else the document's, the interface's or the Mac's. One per language for the app's session (so Ignore holds
+    /// everywhere); nil when spell check is off or the Mac has a dictionary for none of the languages tried.
+    static func checker(_ documentLanguage: String?, text: String? = nil) -> SpellChecker? {
         guard on else { return nil }
         let ui = CoreLanguage.language
-        let key = ui + "|" + (documentLanguage ?? "")
+        let preferred = SpellChecker.languages(documentLanguage, ui, Locale.current.identifier)
+        if let text, !text.isEmpty, let guessed = TextLanguage.tag(text, availableLanguages, preferred), let own = make("text|" + guessed, [guessed]) {
+            return own
+        }
+        return make(ui + "|" + (documentLanguage ?? ""), preferred)
+    }
+
+    /// The checker of the first of `tags` the Mac has a dictionary for, remembered by `key`.
+    private static func make(_ key: String, _ tags: [String]) -> SpellChecker? {
         if let known = byDocument[key] { return known }
         var found: SpellChecker?
-        for tag in SpellChecker.languages(documentLanguage, ui, Locale.current.identifier) {
+        for tag in tags {
             guard let spelling = MacSpelling(language: tag) else { continue }
             if let had = byLanguage[spelling.language] {
                 found = had
@@ -75,32 +94,20 @@ enum SpellCheck {
             }
             break
         }
-        if found == nil { Report.progress("Spell check: the Mac has no dictionary for \(documentLanguage ?? "-") or the interface's language.") }
+        if found == nil { Report.progress("Spell check: the Mac has no dictionary for \(tags.joined(separator: ", ")).") }
         byDocument[key] = found
         return found
     }
 
-    /// Underlines the misspelled words of `view`'s text (a temporary spelling attribute, drawn as macOS draws its own);
-    /// none with no checker. The view's own continuous checking stays off, so only these show.
-    static func underline(_ view: NSTextView, _ checker: SpellChecker?) {
-        guard let layout = view.layoutManager else { return }
-        let text = view.string
-        layout.removeTemporaryAttribute(.spellingState, forCharacterRange: NSRange(location: 0, length: (text as NSString).length))
-        guard let checker else { return }
-        for m in checker.check(text) {
-            layout.addTemporaryAttribute(.spellingState, value: 1, // NSSpellingStateSpellingFlag
-                                         forCharacterRange: NSRange(location: m.start, length: m.end - m.start))
-        }
-    }
-
     /// The editor's menu with the misspelled word at `index` first: its suggestions (or No Suggestions), Ignore and Add to
-    /// Dictionary; macOS's own spelling items are left out. `changed` runs after the text or the dictionary changed.
-    static func menu(_ menu: NSMenu, _ view: NSTextView, at index: Int, _ checker: SpellChecker?, changed: @escaping () -> Void) -> NSMenu {
+    /// Dictionary; macOS's own spelling items are left out. Only a word `spelling` underlines has them.
+    static func menu(_ menu: NSMenu, _ view: NSTextView, at index: Int, _ spelling: TypedSpelling?) -> NSMenu {
         for item in menu.items where item.action.map({ NSStringFromSelector($0).hasSuffix("SpellingFromMenu:") }) == true {
             menu.removeItem(item)
         }
         while menu.items.first?.isSeparatorItem == true { menu.removeItem(at: 0) }
-        guard let checker, let m = SpellChecker.at(checker.check(view.string), index) else { return menu }
+        guard let spelling, let checker = spelling.checker, let m = SpellChecker.at(spelling.found, index) else { return menu }
+        let changed = { [weak spelling] in spelling?.recheck() }
         var items: [NSMenuItem] = []
         let suggestions = checker.suggestions(m.word)
         for s in suggestions {
@@ -187,38 +194,147 @@ final class SpellingAction: NSObject {
     @objc private func run() { action() }
 }
 
-/// A text field people type into with spell check as they type (`SpellCheck`): its field editor's text underlined after
-/// each change, the menu on a misspelled word. `documentLanguage` picks the dictionary; spell check off, it's a plain field.
+/// One editor's spell check (Windows' `BoxSpelling`): what was typed in it since it opened (`EditedRanges`), the words of
+/// that its checker doesn't know, underlined as macOS underlines its own (a temporary spelling attribute). Opening a filled
+/// field checks nothing. A pass runs on the next turn of the main thread after a change, one at a time, and looks up at
+/// most `lookupsPerPass` new words (another pass goes on), so typing never waits on a dictionary. The checker follows the
+/// typed text's language (`SpellCheck.checker`).
+@MainActor
+final class TypedSpelling {
+    /// New words a pass looks up at most.
+    static let lookupsPerPass = 40
+    /// A longer text isn't checked (a pasted book).
+    static let maxChars = 20_000
+
+    private weak var view: NSTextView?
+    private let documentLanguage: String?
+    private var edited = EditedRanges()
+    private var text: String
+    private var pending = false
+    private var stopped = false
+    /// The checker of the last pass, and what it found (the menu reads both).
+    private(set) var checker: SpellChecker?
+    private(set) var found: [Misspelling] = []
+    /// Passes run (the self-test reads it).
+    private(set) var passes = 0
+
+    init(_ view: NSTextView, documentLanguage: String?) {
+        self.view = view
+        self.documentLanguage = documentLanguage
+        text = view.string
+    }
+
+    /// The text changed (typed, pasted, a suggestion taken).
+    func changed() {
+        guard let view, !stopped else { return }
+        let now = view.string
+        if now.utf16.count > Self.maxChars || text.utf16.count > Self.maxChars { edited = EditedRanges() } else { edited.change(text, now) }
+        text = now
+        schedule()
+    }
+
+    /// Looks again (a word ignored or added).
+    func recheck() { schedule() }
+
+    /// The caret moved: the word it left is underlined now.
+    func selectionChanged() { if !found.isEmpty { draw() } }
+
+    private func schedule() {
+        guard !pending, !stopped else { return }
+        if edited.isEmpty { return show([]) }
+        pending = true
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { _ = self?.pass() } }
+    }
+
+    /// Every pass at once (the self-test).
+    func checkNow() {
+        while pass() {}
+    }
+
+    /// One pass; true when another is needed (one is then scheduled).
+    private func pass() -> Bool {
+        pending = false
+        guard !stopped, view != nil else { return false }
+        passes += 1
+        guard text.utf16.count <= Self.maxChars, let checker = SpellCheck.checker(documentLanguage, text: text) else {
+            checker = nil
+            show([])
+            return false
+        }
+        self.checker = checker
+        let (now, complete) = checker.check(text, edited.ranges, maxLookups: Self.lookupsPerPass)
+        show(now)
+        if !complete { schedule() }
+        return !complete
+    }
+
+    private func show(_ now: [Misspelling]) {
+        found = now
+        draw()
+    }
+
+    /// The underlines: the word being typed waits for the caret to leave it; a word no longer where it was found isn't drawn.
+    private func draw() {
+        guard let view, let layout = view.layoutManager else { return }
+        let s = view.string as NSString
+        layout.removeTemporaryAttribute(.spellingState, forCharacterRange: NSRange(location: 0, length: s.length))
+        let selected = view.selectedRange()
+        for m in edited.underlined(found, caret: selected.length > 0 ? -1 : selected.location) where m.end <= s.length {
+            let range = NSRange(location: m.start, length: m.end - m.start)
+            guard s.substring(with: range) == m.word else { continue }
+            layout.addTemporaryAttribute(.spellingState, value: 1, forCharacterRange: range) // NSSpellingStateSpellingFlag
+        }
+    }
+
+    /// The editor closed (or the field editor goes to another field): nothing more is checked, its underlines go.
+    func stop() {
+        stopped = true
+        found = []
+        if let view, let layout = view.layoutManager {
+            layout.removeTemporaryAttribute(.spellingState, forCharacterRange: NSRange(location: 0, length: (view.string as NSString).length))
+        }
+    }
+}
+
+/// A text field people type into with spell check as they type (`TypedSpelling` over its field editor): what is typed is
+/// underlined, the menu on a misspelled word. `documentLanguage` picks the dictionary when the text doesn't tell; spell
+/// check off, it's a plain field.
 final class SpellingField: NSTextField {
     var documentLanguage: String?
-    private var checker: SpellChecker? { SpellCheck.checker(documentLanguage) }
+    /// While the field is being edited.
+    private(set) var spelling: TypedSpelling?
 
     private var editor: NSTextView? { currentEditor() as? NSTextView }
 
-    func recheck() {
-        guard let editor else { return }
-        SpellCheck.underline(editor, checker)
-    }
-
     override func becomeFirstResponder() -> Bool {
         let ok = super.becomeFirstResponder()
-        if ok { DispatchQueue.main.async { [weak self] in self?.recheck() } }
+        if ok, let editor { start(editor) }
         return ok
+    }
+
+    private func start(_ editor: NSTextView) {
+        spelling?.stop()
+        spelling = SpellCheck.on ? TypedSpelling(editor, documentLanguage: documentLanguage) : nil
     }
 
     override func textDidChange(_ notification: Notification) {
         super.textDidChange(notification)
-        recheck()
+        if spelling == nil, let editor { start(editor) }
+        spelling?.changed()
     }
+
+    /// The field editor's caret moved (it tells its delegate, this field).
+    @objc func textViewDidChangeSelection(_ notification: Notification) { spelling?.selectionChanged() }
 
     override func textDidEndEditing(_ notification: Notification) {
         // The field editor is shared: its underlines go with this field's text.
-        if let editor { SpellCheck.underline(editor, nil) }
+        spelling?.stop()
+        spelling = nil
         super.textDidEndEditing(notification)
     }
 
     /// The field editor's menu (it asks its delegate, this field).
     @objc func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
-        SpellCheck.menu(menu, view, at: charIndex, checker) { [weak self] in self?.recheck() }
+        SpellCheck.menu(menu, view, at: charIndex, spelling)
     }
 }
