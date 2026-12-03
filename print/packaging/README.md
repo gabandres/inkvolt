@@ -23,6 +23,11 @@ Before packing a release, rename `## Next` in `print/WHATS-NEW.md` to the versio
 Spanish), and their lines are the Store's "What's new in this version" in English and Spanish. The script warns when either
 heading is missing.
 
+The app's code is compiled ahead (ReadyToRun; the Windows SDK projection is left out, `PublishReadyToRunExclude` in the App
+csproj): less JIT at each launch. Measured with `--demo --perf` (`print/README.md`), Release arm64, three runs each, medians: the
+first window drawn 2.8 s after the start, now 2.2 s; the UI thread's longest block as it starts 2.3 s, now 1.7 s; processor time
+by 60 s 4.5 s, now 3.5 s. The package is about 9 MB larger.
+
 The defaults are the app's Partner Center identity (below); pass `-IdentityName`, `-Publisher` and
 `-PublisherDisplayName` only to build under another one.
 

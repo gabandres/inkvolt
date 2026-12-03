@@ -51,6 +51,12 @@
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
   </ItemGroup>
+  <!-- ReadyToRun, when a publish asks for it (the Store package: packaging/pack-msix.ps1): the app's and its libraries' code
+       compiled ahead, so a launch (and a start from the notification area's startup task) JITs less. Left out: the Windows SDK
+       projection (25 MB grows to 62 MB, for the WinRT calls the app makes: discovery, OCR, toasts). -->
+  <ItemGroup>
+    <PublishReadyToRunExclude Include="Microsoft.Windows.SDK.NET.dll" />
+  </ItemGroup>
   <ItemGroup>
     <Resource Include="..\..\assets\InkvoltPrint.ico" Link="InkvoltPrint.ico" />
     <!-- Notification-area icon with a status badge (assets/make-icon.py, tray option) -->
