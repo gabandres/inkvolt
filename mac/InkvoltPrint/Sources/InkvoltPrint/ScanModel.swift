@@ -1003,6 +1003,20 @@ final class ScanModel {
         problem = nil
         status = ""
         app.scanStore?.forgetSoon(printer.id)
+        giveBackSoon()
+    }
+
+    @ObservationIgnored private var givingBack: Task<Void, Never>?
+
+    /// The pages' memory given back to macOS once they're dropped (saved or cleared), as Windows collects after a scan: malloc
+    /// keeps the freed pages for reuse, so a review's worth stayed in the app's footprint. Two seconds later, so the page work
+    /// still landing lets go first.
+    private func giveBackSoon() {
+        givingBack?.cancel()
+        givingBack = Task {
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            _ = await offPool { malloc_zone_pressure_relief(nil, 0) }
+        }
     }
 
     /// The page with its edits, for the crop view: its filters too, so the crop goes on the page as it is.
@@ -1023,11 +1037,15 @@ final class ScanModel {
         status = pages.summary
     }
 
+    /// A thumbnail's longer side in pixels: the tile is 200 points high, so this is sharp on a Retina screen (520 held 1.4 MB
+    /// a page, 400 holds 0.5 MB).
+    nonisolated static let thumbnailPixels = 400
+
     private func refreshThumbnail(_ id: String) {
         guard let jpeg = images[id], let page = pages.page(id) else { return }
         let (edits, dpi) = (page.edits, page.dpi)
         Task {
-            let image: CGImage? = await offPool { try? ScanImaging.render(jpeg, edits, maxPixels: 520, dpi: dpi) }
+            let image: CGImage? = await offPool { try? ScanImaging.render(jpeg, edits, maxPixels: Self.thumbnailPixels, dpi: dpi) }
             guard let image, pages.page(id)?.edits == edits else { return } // a later edit's thumbnail wins
             thumbnail(id).image = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         }
