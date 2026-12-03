@@ -983,7 +983,7 @@ final class ScanModel {
         }
         problem = nil
         status = ""
-        app.scanStore?.forget(printer.id)
+        app.scanStore?.forgetSoon(printer.id)
     }
 
     /// The page with its edits, for the crop view: its filters too, so the crop goes on the page as it is.
@@ -1014,17 +1014,18 @@ final class ScanModel {
         }
     }
 
-    /// The recovery folder gets the page list (and any page not written yet) each time it changes.
+    /// The recovery folder gets the page list (and any page not written yet) each time it changes, written by its worker (a
+    /// feeder's pages, each written on the main thread with the list read back, held the review up as it filled).
     private func keep() {
         if showsSaveName && !saveNameEdited && !isScanning { Task { await fillSaveName() } } // the first page may have changed
         guard let store = app.scanStore else { return }
         if pages.isEmpty {
-            store.forget(printer.id)
+            store.forgetSoon(printer.id)
             return
         }
         let kept = pages.kept(printerId: printer.id, printerName: printer.name, ocr: format == .searchablePdf, now: Date())
         let images = images
-        try? store.keep(kept) { images[$0] ?? [] }
+        store.keepSoon(kept) { images[$0] ?? [] }
     }
 
     /// Pages a run that didn't end cleanly left for this printer: back into the review.

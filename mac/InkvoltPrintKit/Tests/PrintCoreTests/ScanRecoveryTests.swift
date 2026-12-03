@@ -55,6 +55,29 @@ final class ScanRecoveryTests {
         #expect(laser.scan.pages[1].dpi == 200 && !laser.scan.pages[1].ocr && laser.scan.pages[1].startsFile)
     }
 
+    /// The Mac's own (Windows' `ScanKeeper` queue): lists kept from the main thread are written by a worker, the newest of
+    /// each printer last, its new pages with it, and a forgetting asked after them wins.
+    @Test func listsKeptSoonAreWrittenOffTheCallersThreadNewestLast() throws {
+        let store = try ScanRecoveryStore.start(root)
+        let pages = (0..<20).map { _ in ScanRecoveryStore.newPageName() }
+        for n in 1...pages.count {
+            let kept = pages.prefix(n).map { KeptPage($0, dpi: 300, ocr: true) }
+            store.keepSoon(Self.scan(Self.laser, kept[0], kept[1...]), jpeg: { name in [UInt8](name.utf8) })
+            if n == 5 { store.keepSoon(Self.scan(Self.inkjet, KeptPage(ScanRecoveryStore.newPageName(), dpi: 300, ocr: false)), jpeg: { _ in [9] }) }
+        }
+        store.forgetSoon(Self.inkjet)
+        store.keepForNextStart() // waits for the worker first
+
+        let left = ScanRecoveryStore.findLeftOver(root)
+        #expect(left.map(\.scan.printerId) == [Self.laser])
+        #expect(left.first?.scan.pages.map(\.file) == pages)
+        #expect(left.first.map { l in l.scan.pages.map { bytes(l.pagePath($0)) } } == pages.map { [UInt8]($0.utf8) })
+    }
+
+    private static func scan(_ printer: String, _ first: KeptPage, _ rest: ArraySlice<KeptPage>) -> KeptScan {
+        KeptScan(printerId: printer, printerName: "Office laser", savedUtc: Date(timeIntervalSince1970: 1_792_956_600), pages: [first] + rest)
+    }
+
     @Test func pagesNoLongerInAScanAreDeletedAndASavedScanIsForgotten() throws {
         let store = try ScanRecoveryStore.start(root)
         let a = try store.keepPage([1])
