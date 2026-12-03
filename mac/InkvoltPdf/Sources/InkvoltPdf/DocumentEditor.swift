@@ -30,14 +30,14 @@ final class DocumentEditor {
 
     var session: DocumentSession? { document.session }
 
-    /// Reads the comments and links of the current bytes.
+    /// Shows the comments and links of the current bytes (read once per content with the other views: `DocumentViews`).
     func reload() {
         guard let session else { return }
         readFrom = ObjectIdentifier(session.engine)
-        comments = ((try? Annotations.read(session.data, session.password)) ?? []).filter { !$0.hidden }
-        links = (try? Links.read(session.data, session.password)) ?? []
-        let texts = (try? TextStamps.read(session.data, session.password)) ?? []
-        stamps = texts + ((try? SignatureStamps.read(session.data, session.password)) ?? [])
+        let views = session.views
+        comments = views.comments.filter { !$0.hidden }
+        links = views.links
+        stamps = views.stamps
         onChanged?()
     }
 

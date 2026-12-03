@@ -591,7 +591,7 @@ public enum FormEditor {
         return (places, total - placed)
     }
 
-    private static func readWidgets(_ doc: MuDoc) throws -> (widgets: [FormWidget], placesLeftOut: Int) {
+    static func readWidgets(_ doc: MuDoc) throws -> (widgets: [FormWidget], placesLeftOut: Int) {
         let acro = doc.catalog.dict("AcroForm")
         let fields = try collect(doc, acro)
         if fields.isEmpty { return ([], 0) }

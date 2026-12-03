@@ -31,7 +31,10 @@ public enum Attachments {
     private static let docPrefix = "doc:", annotPrefix = "annot:"
 
     public static func list(_ data: [UInt8], _ password: String?) throws -> [AttachmentInfo] {
-        let doc = try open(data, password)
+        try list(try open(data, password))
+    }
+
+    static func list(_ doc: MuDoc) throws -> [AttachmentInfo] {
         var list: [AttachmentInfo] = []
         for (key, value) in PdfStructure.nameTree(embeddedFilesRoot(doc)) {
             if let fs = value, fs.isDict { list.append(describe(docPrefix + key, key, fs, .document, -1)) }

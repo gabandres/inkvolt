@@ -87,10 +87,6 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     var pendingAreaCopy: AreaCopyKind?
     /// Find and Replace's sheet while it's open (ReplaceSheet.swift), and what the last Replace or Replace All did.
     var replaceSheet: ReplaceSheet?
-    /// The document's /Lang for spell check, by the engine of the bytes it was read from, and the read under way
-    /// (Spelling.swift, `documentLanguage`).
-    var spellingLanguage: (engine: ObjectIdentifier, language: String?)?
-    var spellingLanguageReading: ObjectIdentifier?
     var lastReplace: ReplaceResult?
     /// The Reflow view (roadmap 4.16, ReflowView.swift): the text as one column in place of the pages.
     private(set) var reflow: ReflowView!
@@ -141,10 +137,7 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
         editor = DocumentEditor(document: document)
         pages = PagesView(engine: engine)
         scrollView = NSScrollView()
-        sidebar = SidebarController(engine: engine) { [weak document] in
-            guard let s = document?.session else { return [] }
-            return (try? Bookmarks.read(s.data, s.password)) ?? []
-        }
+        sidebar = SidebarController(engine: engine) { [weak document] in document?.session?.views.bookmarks ?? [] }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 820),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.tabbingMode = .preferred
@@ -246,7 +239,6 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
         wireSuspectWords()
         sidebar.pageMenuMaker = { [weak self] in self?.pageMenu() }
         document.onContentChanged = { [weak self] change in self?.contentChanged(change) }
-        readDocumentLanguage() // for spell check, off the main thread
         editor.onChanged = { [weak self] in self?.commentsChanged() }
         commentsChanged()
         toolChanged()
@@ -393,8 +385,6 @@ final class DocumentWindowController: NSWindowController, NSWindowDelegate, Page
     private func contentChanged(_ change: ContentChange) {
         guard let engine = pdf.engine else { return }
         clearSnapshotArea() // the box was on the document as it was
-        spellingLanguage = nil // read again for these bytes, off the main thread, ready for the next editor
-        readDocumentLanguage()
         // What was being read may be gone or moved: reading stops, as on Windows.
         if readAloud.isActive { readAloud.stop() }
         editor.reload()

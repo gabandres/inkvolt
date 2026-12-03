@@ -297,12 +297,10 @@ final class LayerCheckBox: NSButton {
 extension DocumentWindowController {
     /// Reads the attachments and layers again (at opening and after every change), and shows them.
     func refreshAttachmentsAndLayers() {
-        guard let session = pdf.session else { return }
-        let data = session.data, password = session.password
-        let files = (try? Attachments.list(data, password)) ?? []
-        sidebar.attachments.show(files.map { a in (a, a.pageIndex >= 0 ? pageLabel(a.pageIndex) : nil) })
-        layerList = (try? Layers.list(data, password)) ?? []
-        layerOrder = layerList.isEmpty ? [] : (try? Layers.readOrder(data, password)) ?? []
+        guard let views = pdf.session?.views else { return }
+        sidebar.attachments.show(views.attachments.map { a in (a, a.pageIndex >= 0 ? pageLabel(a.pageIndex) : nil) })
+        layerList = views.layers
+        layerOrder = views.layerOrder
         // Choices are kept by name: object numbers change when an edit writes the file whole.
         let names = Set(layerList.map(\.name))
         layerChoice = layerChoice.filter { names.contains($0.key) }

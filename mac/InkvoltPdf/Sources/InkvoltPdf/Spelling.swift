@@ -151,29 +151,11 @@ enum SpellCheck {
 }
 
 extension DocumentWindowController {
-    /// The language the document says its text is in (its /Lang), as last read for this version of its bytes; nil when
-    /// it says none, while it is being read, or with spell check off (then it isn't read at all).
+    /// The language the document says its text is in (its /Lang, read with the other views: `DocumentViews`); nil when it
+    /// says none or spell check is off.
     var documentLanguage: String? {
-        guard SpellCheck.on, let session = pdf.session else { return nil }
-        if let known = spellingLanguage, known.engine == ObjectIdentifier(session.engine) { return known.language }
-        readDocumentLanguage()
-        return nil
-    }
-
-    /// Reads the document's /Lang off the main thread (opening a large file takes a while), once for each version of its
-    /// bytes, when spell check is on (Windows reads it in a Task.Run).
-    func readDocumentLanguage() {
-        guard SpellCheck.on, let session = pdf.session else { return }
-        let engine = ObjectIdentifier(session.engine)
-        if spellingLanguage?.engine == engine || spellingLanguageReading == engine { return }
-        spellingLanguageReading = engine
-        let (data, password) = (session.data, session.password)
-        Task { @MainActor [weak self] in
-            let language = await Task.detached(priority: .utility) { SpellChecker.documentLanguage(data, password) }.value
-            guard let self, self.spellingLanguageReading == engine else { return }
-            self.spellingLanguageReading = nil
-            self.spellingLanguage = (engine, language)
-        }
+        guard SpellCheck.on else { return nil }
+        return pdf.session?.views.language
     }
 }
 

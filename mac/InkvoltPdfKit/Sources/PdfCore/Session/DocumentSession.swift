@@ -82,6 +82,19 @@ public final class DocumentSession: @unchecked Sendable {
     /// True when the content differs from what is on disk (undoing back to the saved state clears it).
     public var isDirty: Bool { version != savedVersion }
 
+    private let viewsGate = NSLock()
+    private var viewsRead: (version: Int, views: DocumentViews)?
+
+    /// What the document window's views show of the current content (`DocumentViews`): read on the edit's worker for an
+    /// edit, else once, on first ask, for each content (an undo, a reload, the file as opened).
+    public var views: DocumentViews {
+        let (v, bytes, pw) = (version, data, password)
+        if let read = viewsGate.withLock({ viewsRead }), read.version == v { return read.views }
+        let read = DocumentViews.read(bytes, pw)
+        viewsGate.withLock { viewsRead = (v, read) }
+        return read
+    }
+
     /// Called after the content changed (edit, undo, redo, reload); the engine has been replaced.
     public var contentChanged: ((ContentChange) -> Void)?
     /// Called when the name, path or dirty state changed.
@@ -205,6 +218,9 @@ public final class DocumentSession: @unchecked Sendable {
     /// The new undo step's id.
     func commit(_ newData: [UInt8], _ label: String, _ newPassword: String?, _ newOpen: String?, _ change: ContentChange) throws -> Int {
         let newEngine = try PdfEngine.open(newData, password: newPassword)
+        // Read on the edit's worker, before the swap: the views only show them (roadmap 3.8).
+        let read = DocumentViews.read(newData, newPassword)
+        viewsGate.withLock { viewsRead = (nextVersion, read) }
         lastStepId += 1
         undoSteps.append(Step(data: data, label: label, version: version, password: password, openPassword: openPassword, id: lastStepId))
         trimUndo()

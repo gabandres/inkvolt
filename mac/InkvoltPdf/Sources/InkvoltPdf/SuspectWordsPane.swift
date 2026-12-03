@@ -292,7 +292,7 @@ extension DocumentWindowController {
     /// Text, Batch or a scan lists those left. A file whose bytes can't hold a text layer isn't parsed for one.
     func refreshSuspectWords() {
         guard let session = pdf.session else { return }
-        let layers = TextLayer.mayHaveLayer(session.data) ? ((try? TextLayer.words(session.data, session.password)) ?? [:]) : [:]
+        let layers = session.views.textLayers
         let items = layers.sorted { $0.key < $1.key }.flatMap { page, layer in
             layer.words.enumerated().filter { !$0.element.suspect.isEmpty }
                 .map { SuspectWordItem(page: page, index: $0.offset, word: $0.element, language: layer.language) }
