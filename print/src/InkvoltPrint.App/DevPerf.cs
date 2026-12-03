@@ -75,7 +75,9 @@ internal static class DevPerf
             for (var tries = 0; scan.Pages.Count < pages && tries < pages; tries++) await scan.ScanCommand.ExecuteAsync(null);
             report.AppendLine($"scan_pages\t{scan.Pages.Count}\tms={watch.ElapsedMilliseconds}");
             Blocks("ui_scan", from, stalls?.Now ?? 0);
-            await Task.Delay(3000); // the pages' checks finish
+            from = stalls?.Now ?? 0;
+            await Task.Delay(3000); // the pages' checks finish, and the memory they took goes back (ScanPageViewModel.GiveBack)
+            Blocks("ui_after_scan", from, stalls?.Now ?? 0);
             GC.Collect();
             GC.WaitForPendingFinalizers();
             Sample("after_scan");
