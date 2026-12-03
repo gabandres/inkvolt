@@ -722,7 +722,11 @@ public partial class MainWindow : Window
                         session.Dispose();
                         return;
                     }
-                    OpenSession(session);
+                    if (!OpenSession(session)) return;
+                    // The recent list once the tab has drawn: saving the settings is a UI-thread pause of its own (75 ms
+                    // the first time in a process), not added to the tab's construction.
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    if (_closed) return;
                     AppSettings.Current.AddRecent(full);
                     RefreshRecent();
                     return;

@@ -848,6 +848,9 @@ public sealed class AppSettings
     private static AppSettings Load()
     {
         var isNew = !File.Exists(FilePath);
+        // Reading the file builds the serializer's picture of AppSettings; with no file, the first save would build it on the
+        // UI thread (100-150 ms of reflection, as the first document opens): built on a worker meanwhile.
+        if (isNew) Task.Run(() => JsonSerializer.Serialize(new AppSettings(), JsonOptions));
         TryRead(out var loaded);
         loaded.IsNewInstall = isNew;
         loaded.SetBaseline();
