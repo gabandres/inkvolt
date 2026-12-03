@@ -73,47 +73,6 @@ internal static partial class DevScript
 {
     public static long Started { get; } = Environment.TickCount64;
 
-    /// <summary>The dev script's watch on the UI thread: the longest it was held up, and how often over 50 ms.</summary>
-    private static class StallMonitor
-    {
-        private static long _maxTicks, _over50;
-        private static Thread? _thread;
-
-        public static void Start()
-        {
-            Take();
-            if (_thread is not null) return;
-            var ui = Application.Current.Dispatcher;
-            _thread = new Thread(() =>
-            {
-                while (!ui.HasShutdownStarted)
-                {
-                    var sw = System.Diagnostics.Stopwatch.StartNew();
-                    try
-                    {
-                        ui.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Input);
-                    }
-                    catch (TaskCanceledException)
-                    {
-                        return;
-                    }
-                    var t = sw.ElapsedTicks;
-                    if (t * 1000 / System.Diagnostics.Stopwatch.Frequency > 50) Interlocked.Increment(ref _over50);
-                    long seen;
-                    while (t > (seen = Interlocked.Read(ref _maxTicks)) && Interlocked.CompareExchange(ref _maxTicks, t, seen) != seen) { }
-                    Thread.Sleep(5);
-                }
-            }) { IsBackground = true, Name = "Dev stall monitor" };
-            _thread.Start();
-        }
-
-        public static string Take()
-        {
-            var max = Interlocked.Exchange(ref _maxTicks, 0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
-            return $"longest {max:0} ms, {Interlocked.Exchange(ref _over50, 0)} over 50 ms";
-        }
-    }
-
     // The main window the steps run in, when a step moved the script to another (newwindow, tearoff, window N).
     private static MainWindow? _target;
 
@@ -213,53 +172,6 @@ internal static partial class DevScript
         var blankAfter = v.DevBlankVisiblePages();
         return $"scrollbench: {frames} frames in {last:0} ms = {frames * 1000 / Math.Max(1, last):0.0} fps; longest gap {maxGap:0} ms; " +
                $"frames with a blank page {blankFrames} of {frames}; blank pages 200 ms after the stop: {blankAfter}; page {v.CurrentPage + 1} of {v.PageCount}; document ready after {opened} ms";
-    }
-
-    private static Thread? _stallThread;
-    private static volatile bool _stallStop;
-    private static readonly List<double> Stalls = [];
-    private static int _stallSamples;
-    private static double _stallMax;
-
-    /// <summary>
-    /// <c>stallmon on|off [label]</c>: a thread asks the UI thread for an empty Input-priority call every 5 ms and times the
-    /// wait; "off" logs how many waits went over 50 ms (the UI thread was blocked), the longest, and the samples taken.
-    /// </summary>
-    private static string StallMonitor(string arg)
-    {
-        var a = arg.Split(' ', 2);
-        if (a[0] == "on")
-        {
-            lock (Stalls) { Stalls.Clear(); _stallSamples = 0; _stallMax = 0; }
-            if (_stallThread is not null) return "stallmon: already on";
-            _stallStop = false;
-            var disp = Application.Current.Dispatcher;
-            _stallThread = new Thread(() =>
-            {
-                while (!_stallStop)
-                {
-                    var sw = System.Diagnostics.Stopwatch.StartNew();
-                    try { disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Input); }
-                    catch (TaskCanceledException) { return; }
-                    var ms = sw.Elapsed.TotalMilliseconds;
-                    lock (Stalls)
-                    {
-                        _stallSamples++;
-                        _stallMax = Math.Max(_stallMax, ms);
-                        if (ms > 50) Stalls.Add(ms);
-                    }
-                    Thread.Sleep(5);
-                }
-            }) { IsBackground = true, Name = "stallmon" };
-            _stallThread.Start();
-            return "stallmon: on";
-        }
-        _stallStop = true;
-        _stallThread?.Join(1000);
-        _stallThread = null;
-        lock (Stalls)
-            return $"stallmon {(a.Length > 1 ? a[1] : "")}: {Stalls.Count} waits over 50 ms, longest {(Stalls.Count > 0 ? Stalls.Max() : 0):0} ms " +
-                   $"[{string.Join(", ", Stalls.Select(s => s.ToString("0")))}] of {_stallSamples} samples, longest wait {_stallMax:0} ms";
     }
 
     /// <summary>
@@ -372,7 +284,6 @@ internal static partial class DevScript
             case "scroll": tab!.ActiveView.ScrollToVerticalOffset(tab.ActiveView.VerticalOffset + double.Parse(arg)); break;
             case "scrollbench": log.Add(await ScrollBench(window, arg)); break;
             case "findworkers": log.Add(FindWorkersCheck(tab!, arg)); break;
-            case "stallmon": log.Add(StallMonitor(arg)); break;
             case "uicounts":
                 // uicounts [reset]: how often the UI-thread fan-out ran since the last reset (UiCounters)
                 await Settled();
@@ -1529,10 +1440,6 @@ internal static partial class DevScript
                 break;
             }
             case "time": log.Add($"time: {Environment.TickCount64 - Started} ms since start"); break;
-            // stallmon: from here on, how long the UI thread is held up (a thread asks it to run nothing every 5 ms) · stalls label:
-            // the longest hold-up since the last stalls (or stallmon) and how many passed 50 ms
-            case "stallmon": StallMonitor.Start(); break;
-            case "stalls": log.Add($"stalls {arg}: {StallMonitor.Take()}"); break;
             case "xps":
             case "xpsjob":
             {
