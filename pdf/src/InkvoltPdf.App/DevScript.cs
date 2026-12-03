@@ -71,6 +71,47 @@ internal static class DevScript
 {
     public static long Started { get; } = Environment.TickCount64;
 
+    /// <summary>The dev script's watch on the UI thread: the longest it was held up, and how often over 50 ms.</summary>
+    private static class StallMonitor
+    {
+        private static long _maxTicks, _over50;
+        private static Thread? _thread;
+
+        public static void Start()
+        {
+            Take();
+            if (_thread is not null) return;
+            var ui = Application.Current.Dispatcher;
+            _thread = new Thread(() =>
+            {
+                while (!ui.HasShutdownStarted)
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    try
+                    {
+                        ui.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Input);
+                    }
+                    catch (TaskCanceledException)
+                    {
+                        return;
+                    }
+                    var t = sw.ElapsedTicks;
+                    if (t * 1000 / System.Diagnostics.Stopwatch.Frequency > 50) Interlocked.Increment(ref _over50);
+                    long seen;
+                    while (t > (seen = Interlocked.Read(ref _maxTicks)) && Interlocked.CompareExchange(ref _maxTicks, t, seen) != seen) { }
+                    Thread.Sleep(5);
+                }
+            }) { IsBackground = true, Name = "Dev stall monitor" };
+            _thread.Start();
+        }
+
+        public static string Take()
+        {
+            var max = Interlocked.Exchange(ref _maxTicks, 0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            return $"longest {max:0} ms, {Interlocked.Exchange(ref _over50, 0)} over 50 ms";
+        }
+    }
+
     // The main window the steps run in, when a step moved the script to another (newwindow, tearoff, window N).
     private static MainWindow? _target;
 
@@ -1349,6 +1390,10 @@ internal static class DevScript
                 break;
             }
             case "time": log.Add($"time: {Environment.TickCount64 - Started} ms since start"); break;
+            // stallmon: from here on, how long the UI thread is held up (a thread asks it to run nothing every 5 ms) · stalls label:
+            // the longest hold-up since the last stalls (or stallmon) and how many passed 50 ms
+            case "stallmon": StallMonitor.Start(); break;
+            case "stalls": log.Add($"stalls {arg}: {StallMonitor.Take()}"); break;
             case "xps":
             case "xpsjob":
             {

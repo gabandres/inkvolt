@@ -22,6 +22,30 @@ public sealed class WindowsSpelling : ISpelling
 
     public string Language { get; }
 
+    /// <summary>The languages Windows has a spell checker for ("en-US", "es-MX"…); none when it can't say.</summary>
+    public static IReadOnlyList<string> SupportedLanguages()
+    {
+        try
+        {
+            return Supported((ISpellCheckerFactory)new SpellCheckerFactory());
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
+        {
+            return [];
+        }
+    }
+
+    private static List<string> Supported(ISpellCheckerFactory factory)
+    {
+        var tags = new List<string>();
+        if (factory.get_SupportedLanguages() is { } e)
+        {
+            var one = new string[1];
+            while (tags.Count < 500 && e.Next(1, one, IntPtr.Zero) == 0) tags.Add(one[0]);
+        }
+        return tags;
+    }
+
     /// <summary>
     /// The spell checker for <paramref name="language"/> ("es-MX"), else one for the same language in another region
     /// ("es-ES"); null when Windows has none.
@@ -31,12 +55,7 @@ public sealed class WindowsSpelling : ISpelling
         try
         {
             var factory = (ISpellCheckerFactory)new SpellCheckerFactory();
-            var tags = new List<string>();
-            if (factory.get_SupportedLanguages() is { } e)
-            {
-                var one = new string[1];
-                while (e.Next(1, one, IntPtr.Zero) == 0) tags.Add(one[0]);
-            }
+            var tags = Supported(factory);
             var candidates = new List<string> { language };
             var prefix = language.Split('-')[0] + "-";
             candidates.AddRange(tags.Where(t => t.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)));

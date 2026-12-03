@@ -64,6 +64,50 @@ public sealed partial class SpellChecker(ISpellingDictionary dictionary, bool sk
         return found;
     }
 
+    /// <summary>
+    /// The misspelled words of <paramref name="text"/> that touch one of <paramref name="ranges"/> (what a person typed or
+    /// changed, <see cref="EditedRanges"/>), in order; the rest of the text isn't read. At most
+    /// <paramref name="maxLookups"/> words the dictionary hasn't been asked about yet are looked up: past that,
+    /// <c>Complete</c> is false and what was found so far is returned (the next call goes on, those answers remembered).
+    /// </summary>
+    public (IReadOnlyList<Misspelling> Found, bool Complete) Check(string text, IReadOnlyList<(int Start, int End)> ranges, int maxLookups = int.MaxValue)
+    {
+        var found = new List<Misspelling>();
+        var lookups = 0;
+        var done = 0; // the text before this has been read
+        var words = 0;
+        foreach (var (rs, re) in ranges)
+        {
+            // The edited stretch out to the white space around it: the whole of each word it changed. A stretch that starts
+            // (or ends) with white space leaves the word before (after) it alone: typing " más" after a word isn't that
+            // word's change. An empty one (a deletion) changed the words on both sides of it.
+            var start = Math.Clamp(Math.Max(rs, done), 0, text.Length);
+            var end = Math.Clamp(re, start, text.Length);
+            var empty = end == start;
+            if (empty || !char.IsWhiteSpace(text[start]))
+                while (start > done && start > 0 && !char.IsWhiteSpace(text[start - 1])) start--;
+            if (empty || !char.IsWhiteSpace(text[end - 1]))
+                while (end < text.Length && !char.IsWhiteSpace(text[end])) end++;
+            if (re < done) continue; // inside what was read for the stretch before
+            foreach (var (s, l) in Words(text[start..end], skipAllCaps))
+            {
+                if (++words > MaxWords) return (found, true);
+                var word = text.Substring(start + s, l);
+                bool? known;
+                lock (_gate) known = _ignored.Contains(word) ? true : _known.TryGetValue(word, out var k) ? k : null;
+                if (known is null)
+                {
+                    if (lookups >= maxLookups) return (found, false);
+                    lookups++;
+                    known = Knows(word);
+                }
+                if (known == false) found.Add(new Misspelling(start + s, word));
+            }
+            done = Math.Max(done, end);
+        }
+        return (found, true);
+    }
+
     /// <summary>The misspelling at <paramref name="index"/> of the text (the caret just after a word counts), or null.</summary>
     public static Misspelling? At(IReadOnlyList<Misspelling> found, int index)
     {
