@@ -6,6 +6,8 @@ each English line, every version (`WhatsNewSpanishTests` checks it): a line adde
 here. The voice is `docs/SPANISH-REVIEW.md`'s (informal *tú*, the app's own words for its commands).
 
 ## Next
+
+## 1.21.0
 - Llenar un formulario vuelve a ser rápido: hacer clic en un campo que ya tiene un texto largo ya no congela la ventana. La revisión ortográfica ahora adivina el idioma de cada texto (un formulario en español en un Windows en inglés se revisa en español) y revisa solo las palabras que escribes o cambias.
 - Al salir de un campo, su nuevo valor se ve al instante, y cada cambio vuelve a dibujar solo las páginas que tocó, en vez de volver a abrir todo el documento y actualizar todos los paneles.
 - Los archivos grandes se abren sin leerlos enteros en memoria (un escaneo de 450 MB usaba 1,8 GB), y la página de inicio dibuja vistas previas solo de los archivos que ves, sin descargar nunca archivos de OneDrive que están solo en línea.

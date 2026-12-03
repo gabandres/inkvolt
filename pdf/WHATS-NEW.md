@@ -5,6 +5,8 @@ Each release gets a `## x.y.z` heading before it's packed (`packaging/pack-msix.
 `## Next` collects what's done since the last release and is never shown. Short lines, in the user's words.
 
 ## Next
+
+## 1.21.0
 - Filling in a form is quick again: clicking into a field that already holds a long text no longer freezes the window. Spell check now guesses the language of each text (a Spanish form in an English Windows is checked in Spanish) and checks only the words you type or change.
 - Leaving a field shows its new value at once, and every edit redraws only the pages it changed instead of reopening the whole document and refreshing every pane.
 - Large files open without being read whole into memory (a 450 MB scan used 1.8 GB), and the start page draws previews only for the files you can see, never downloading OneDrive files that are online-only.
