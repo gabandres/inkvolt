@@ -1492,17 +1492,15 @@ public sealed partial class ScanViewModel : ObservableObject
 
     /// <summary>
     /// Pages a run of Inkvolt Print left unsaved (it crashed, was ended, or Windows signed out), put back as they were in the
-    /// review: added after any pages here, unsaved.
+    /// review: added after any pages here, unsaved. The pages are made beforehand, on a worker (<c>new ScanPageViewModel(jpeg, kept)</c>).
     /// </summary>
-    public void Restore(IReadOnlyList<(byte[] Jpeg, KeptPage Kept)> pages)
+    public void Restore(IReadOnlyList<ScanPageViewModel> pages)
     {
         CancelCrop();
         CancelPhotos();
         CancelClean();
-        foreach (var (jpeg, kept) in pages)
+        foreach (var page in pages)
         {
-            var page = new ScanPageViewModel(jpeg, kept.Dpi, kept.Ocr, kept.OcrLanguage)
-                { OneBit = kept.OneBit, Edits = kept.Edits, IsSkipped = kept.Skipped, StartsFile = kept.StartsFile, IsAnalysed = true };
             page.PropertyChanged += PageChanged;
             Pages.Add(page);
         }
@@ -2417,7 +2415,22 @@ public sealed partial class ScanPageViewModel : ObservableObject
     private (PageEdits Edits, Task<IReadOnlyList<OcrWord>?> Words)? _words;
     private CancellationTokenSource _work = new();
 
-    public ScanPageViewModel(byte[] jpeg, int dpi, bool ocr, string? ocrLanguage = null)
+    public ScanPageViewModel(byte[] jpeg, int dpi, bool ocr, string? ocrLanguage = null) : this(jpeg, dpi, ocr, ocrLanguage, PageEdits.None) { }
+
+    /// <summary>
+    /// A page an earlier run left unsaved (<see cref="ScanRecoveryStore"/>), as it was in the review. Made on a worker, before anything
+    /// listens to it: its thumbnail is decoded here, once, with its edits.
+    /// </summary>
+    public ScanPageViewModel(byte[] jpeg, KeptPage kept) : this(jpeg, kept.Dpi, kept.Ocr, kept.OcrLanguage, kept.Edits)
+    {
+        OneBit = kept.OneBit;
+        IsSkipped = kept.Skipped;
+        StartsFile = kept.StartsFile;
+        IsAnalysed = true;
+    }
+
+    /// <param name="edits">The page's edits, its thumbnail drawn with them.</param>
+    private ScanPageViewModel(byte[] jpeg, int dpi, bool ocr, string? ocrLanguage, PageEdits edits)
     {
         Original = jpeg;
         Dpi = dpi;
@@ -2434,8 +2447,26 @@ public sealed partial class ScanPageViewModel : ObservableObject
         {
             _size = (8 * dpi, 11 * dpi); // unreadable header: the save says so later; a letter page for the checks meanwhile
         }
-        Thumbnail = ScanImaging.Render(jpeg, PageEdits.None, ThumbnailWidth);
+        if (edits.IsEmpty)
+        {
+            Thumbnail = ScanImaging.Render(jpeg, PageEdits.None, ThumbnailWidth);
+            return;
+        }
+        _restoring = true; // drawn below, not again by a refresh
+        Edits = edits;
+        _restoring = false;
+        try
+        {
+            Thumbnail = ScanImaging.Render(jpeg, edits, ThumbnailWidth, dpi);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Trace.WriteLine($"Thumbnail failed: {ex.Message}"); // shown as scanned, as a refresh that fails leaves it
+            Thumbnail = ScanImaging.Render(jpeg, PageEdits.None, ThumbnailWidth);
+        }
     }
+
+    private bool _restoring;
 
     public byte[] Original { get; }
     public int Dpi { get; }
@@ -2644,7 +2675,10 @@ public sealed partial class ScanPageViewModel : ObservableObject
 
     private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
-    partial void OnEditsChanged(PageEdits value) => _ = RefreshThumbnailAsync(value);
+    partial void OnEditsChanged(PageEdits value)
+    {
+        if (!_restoring) _ = RefreshThumbnailAsync(value);
+    }
 
     /// <summary>The page as saved: the scanner's JPEG, or the edited page encoded once per set of edits.</summary>
     public Task<byte[]> JpegAsync()
