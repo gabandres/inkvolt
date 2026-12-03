@@ -250,9 +250,11 @@ Installing Inkvolt PDF and Inkvolt Print together (one Start Menu folder, each a
   Each change is one undo step; a signed file gets it appended (with the usual warning), a protected one keeps its
   protection.
 - **Spell check** where you type: the paragraph and text editors of Edit Text & Images, sticky notes, text boxes, callouts
-  and form fields being filled underline in red the words Windows' own spell checker doesn't know, in the document's
-  language (its /Lang), else the interface's, else Windows' (a language Windows has no dictionary for falls back to the
-  next). Right-click a word (or the context menu key) for its suggestions, Ignore (for the rest of the session) and Add to
+  Fill & Sign text and form fields being filled underline in red the words you type that Windows' own spell checker
+  doesn't know (the text a field already held isn't checked; a word is underlined once you leave it), in the language of
+  the text itself when it tells (Spanish, English, French, Portuguese, German, Italian: Spanish typed in an English
+  interface is checked in Spanish), else the document's (its /Lang), else the interface's, else Windows' (a language
+  Windows has no dictionary for falls back to the next). Right-click a word (or the context menu key) for its suggestions, Ignore (for the rest of the session) and Add to
   dictionary (Windows' own user dictionary, shared with other apps). Numbers, words with digits, words in capitals, web and
   e-mail addresses and file paths are left alone. Settings › "Check spelling as I type" turns it off.
 - **Images** (Review › Add Image… or the toolbar, I; Add Image from Clipboard): pick a picture (JPEG, PNG, BMP, GIF,

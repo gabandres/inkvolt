@@ -586,6 +586,7 @@ public sealed partial class PageViewer
         };
         box.SetResourceReference(BorderBrushProperty, "AccentFillColorDefaultBrush");
         System.Windows.Automation.AutomationProperties.SetName(box, Strings.Viewer_TextOnPage);
+        AttachSpelling(box);
         ShowEditor(box, null, (page, topLeftPt, id, sizePt));
         box.CaretIndex = box.Text.Length;
     }
@@ -824,6 +825,7 @@ public sealed partial class PageViewer
         _checkedText = _approvedText = null;
         _overlay.Children.Remove(_editor);
         DetachParagraphSpelling();
+        if (_editor is TextBox spelled) Spelling.Detach(spelled); // its underlines and pending check go with it
         _editor = null;
         _editorWidget = null;
         _editorStamp = null;

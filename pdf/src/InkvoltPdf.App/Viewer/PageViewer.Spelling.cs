@@ -75,6 +75,13 @@ internal sealed class EditorText
     /// <summary>The stretch from <paramref name="start"/> to <paramref name="end"/> as it shows: on each line, its left and right edges and its bottom (the editor's coordinates).</summary>
     public List<(double Left, double Right, double Bottom)> Lines(int start, int end)
     {
+        // A word on one line (nearly always): its two ends, measured once.
+        if (Pointer(start) is { } first && Pointer(end) is { } last)
+        {
+            var l = first.GetCharacterRect(LogicalDirection.Forward);
+            var r = last.GetCharacterRect(LogicalDirection.Backward);
+            if (!l.IsEmpty && !r.IsEmpty && r.X >= l.X && Math.Abs(l.Bottom - r.Bottom) < Math.Max(1, l.Height / 2)) return [(l.X, r.X, l.Bottom)];
+        }
         var result = new List<(double, double, double)>();
         for (var i = start; i < end; i++)
         {
@@ -101,6 +108,8 @@ internal sealed class SpellingUnderlines : FrameworkElement
 
     private readonly RichTextBox _box;
     private IReadOnlyList<Misspelling> _found = [];
+    private IReadOnlyList<Misspelling> _shown = [];
+    private List<(double Left, double Right, double Bottom)> _lines = [];
     private (Point, Point) _drawnAt;
 
     public SpellingUnderlines(RichTextBox box)
@@ -111,18 +120,32 @@ internal sealed class SpellingUnderlines : FrameworkElement
 
     public bool HighContrast { get; set; }
 
+    /// <summary>Every misspelling found in what was typed (the menu's), the word being typed included.</summary>
     public IReadOnlyList<Misspelling> Found => _found;
 
-    public void Show(IReadOnlyList<Misspelling> found)
+    /// <summary>The words underlined.</summary>
+    public IReadOnlyList<Misspelling> Shown => _shown;
+
+    /// <summary>
+    /// The words to underline in <paramref name="text"/>, measured once now (the editor's coordinates); drawing only moves
+    /// them with the editor.
+    /// </summary>
+    public void Show(IReadOnlyList<Misspelling> found, IReadOnlyList<Misspelling> shown, EditorText text)
     {
         _found = found;
+        _shown = shown;
+        var lines = new List<(double, double, double)>();
+        foreach (var w in shown.Take(500))
+            if (w.End <= text.Text.Length && string.CompareOrdinal(text.Text, w.Start, w.Word, 0, w.Word.Length) == 0)
+                lines.AddRange(text.Lines(w.Start, w.End));
+        _lines = lines;
         InvalidateVisual();
     }
 
     /// <summary>After a layout pass: drawn again only when the editor moved (redrawing on every pass would never settle).</summary>
     public void Follow()
     {
-        if (_found.Count == 0 || !_box.IsVisible || VisualParent is null) return;
+        if (_lines.Count == 0 || !_box.IsVisible || VisualParent is null) return;
         if (WhereIsBox() is { } t && Corners(t) != _drawnAt) InvalidateVisual();
     }
 
@@ -142,30 +165,11 @@ internal sealed class SpellingUnderlines : FrameworkElement
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (_found.Count == 0 || !_box.IsVisible || WhereIsBox() is not { } m) return;
+        if (_lines.Count == 0 || !_box.IsVisible || WhereIsBox() is not { } m) return;
         _drawnAt = Corners(m);
-        var text = EditorText.Of(_box);
         var pen = HighContrast ? WaveHighContrast : Wave;
-        foreach (var w in _found.Take(500))
-        {
-            // Typed over since it was checked: not underlined until it is checked again.
-            if (w.End > text.Text.Length || string.CompareOrdinal(text.Text, w.Start, w.Word, 0, w.Word.Length) != 0) continue;
-            foreach (var (left, right, bottom) in text.Lines(w.Start, w.End))
-            {
-                if (right - left < 1) continue;
-                var g = new StreamGeometry();
-                using (var c = g.Open())
-                {
-                    var y = bottom - 1.5;
-                    c.BeginFigure(m.Transform(new Point(left, y)), false, false);
-                    var up = true;
-                    for (var x = left + 2; x <= right + 0.5; x += 2, up = !up)
-                        c.LineTo(m.Transform(new Point(x, up ? y - 1.5 : y)), true, false);
-                }
-                g.Freeze();
-                dc.DrawGeometry(null, pen, g);
-            }
-        }
+        foreach (var (left, right, bottom) in _lines)
+            if (right - left >= 1) Spelling.DrawWave(dc, pen, left, right, bottom, m);
     }
 
     private static Pen Frozen(Pen p)
@@ -184,6 +188,9 @@ public sealed partial class PageViewer
 {
     private SpellChecker? _paraSpeller;
     private SpellingUnderlines? _paraUnderlines;
+    private EditedRanges _paraEdited = new();
+    private string _paraText = "";
+    private System.Windows.Threading.DispatcherOperation? _paraPending;
 
     /// <summary>The language the document's text is in, for spell check (the tab reads it); null: the interface's.</summary>
     public Func<string?>? DocumentLanguage { get; set; }
@@ -193,7 +200,7 @@ public sealed partial class PageViewer
 
     /// <summary>
     /// The paragraph editor's own underlines, and its menu (suggestions when spell check is on and Windows has a
-    /// dictionary; Cut, Copy and Paste always).
+    /// dictionary; Cut, Copy and Paste always). The text it opens with isn't checked: only what is typed or changed.
     /// </summary>
     private void AttachParagraphSpelling(RichTextBox box)
     {
@@ -203,12 +210,23 @@ public sealed partial class PageViewer
             var at = clicked ? box.GetPositionFromPoint(Mouse.GetPosition(box), snapToText: true) : box.CaretPosition;
             FillParagraphMenu(menu, box, at, clicked);
         });
-        if (Spelling.For(DocumentLanguage?.Invoke()) is not { } speller) return;
-        _paraSpeller = speller;
+        if (!Spelling.On) return;
+        _paraEdited = new EditedRanges();
+        _paraText = EditorText.Of(box).Text;
         _paraUnderlines = new SpellingUnderlines(box) { HighContrast = _highContrast };
         _overlay.Children.Add(_paraUnderlines);
-        box.SizeChanged += (_, _) => _paraUnderlines?.InvalidateVisual();
-        CheckParagraphSpelling();
+        box.SizeChanged += (_, _) => CheckParagraphSpelling(); // the words wrap elsewhere: measured again
+        box.SelectionChanged += (_, _) =>
+        {
+            if (_paraEdited.TypingAt is not null && ReferenceEquals(_editor, box)) CheckParagraphSpelling(); // the word typed shows once the caret leaves it
+        };
+        // The dictionary of the paragraph's language, ready before the first word is typed (made once per language).
+        var language = DocumentLanguage?.Invoke();
+        var text = _paraText;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (ReferenceEquals(_editor, box)) Spelling.For(language, text.Length > Spelling.MaxChars ? null : text);
+        });
     }
 
     /// <summary>Settings › "Check spelling as I type" changed: the open editor's underlines go, or come.</summary>
@@ -218,7 +236,7 @@ public sealed partial class PageViewer
         {
             case RichTextBox box when _editorParagraph is not null:
                 if (!Spelling.On) DetachParagraphSpelling();
-                else if (_paraSpeller is null) AttachParagraphSpelling(box);
+                else if (_paraUnderlines is null) AttachParagraphSpelling(box);
                 break;
             case TextBox tb:
                 if (Spelling.On) AttachSpelling(tb);
@@ -232,13 +250,43 @@ public sealed partial class PageViewer
         if (_paraUnderlines is not null) _overlay.Children.Remove(_paraUnderlines);
         _paraUnderlines = null;
         _paraSpeller = null;
+        _paraPending?.Abort();
+        _paraPending = null;
     }
 
-    /// <summary>Checks the paragraph editor's text again (as it changes: known words are remembered, so typing stays quick).</summary>
+    /// <summary>
+    /// The paragraph editor's text changed: its spell check runs at Background priority once the typing pauses for a
+    /// frame (one pass at a time), never in the keystroke itself.
+    /// </summary>
     private void CheckParagraphSpelling()
     {
-        if (_paraSpeller is not { } speller || _paraUnderlines is not { } lines || _editor is not RichTextBox box) return;
-        lines.Show(speller.Check(EditorText.Of(box).Text));
+        if (_paraUnderlines is null || _paraPending is not null) return;
+        _paraPending = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, ParagraphSpellingPass);
+    }
+
+    /// <summary>
+    /// One pass: the editor's text read once, what changed since the last pass marked edited, the words typed looked up
+    /// (at most <see cref="Spelling.LookupsPerPass"/> new ones; another pass goes on) in the text's language, and measured.
+    /// </summary>
+    private void ParagraphSpellingPass()
+    {
+        _paraPending = null;
+        if (_paraUnderlines is not { } lines || _editor is not RichTextBox box) return;
+        var text = EditorText.Of(box);
+        if (text.Text.Length > Spelling.MaxChars) _paraEdited = new EditedRanges();
+        else _paraEdited.Change(_paraText, text.Text);
+        _paraText = text.Text;
+        if (_paraEdited.IsEmpty || Spelling.For(DocumentLanguage?.Invoke(), text.Text) is not { } speller)
+        {
+            _paraSpeller = null;
+            lines.Show([], [], text);
+            return;
+        }
+        _paraSpeller = speller;
+        var (found, complete) = speller.Check(text.Text, _paraEdited.Ranges, Spelling.LookupsPerPass);
+        var caret = box.Selection.IsEmpty && text.Offset(box.CaretPosition) is { } c ? c : -1;
+        lines.Show(found, _paraEdited.Underlined(found, caret), text);
+        if (!complete) CheckParagraphSpelling();
     }
 
     /// <summary>Fills the paragraph editor's menu about the word at <paramref name="at"/> (right-clicked: the caret goes there).</summary>
@@ -250,8 +298,9 @@ public sealed partial class PageViewer
             return;
         }
         var text = EditorText.Of(box);
-        var found = speller.Check(text.Text);
+        var found = _paraUnderlines?.Found ?? [];
         var word = at is not null && text.Offset(at) is { } offset ? SpellChecker.At(found, offset) : null;
+        if (word is { } still && SpellChecker.Correct(text.Text, still, still.Word) is null) word = null; // typed over since
         if (word is not null && clicked && !box.Selection.Contains(at!))
             box.CaretPosition = at!; // the right-clicked word is the one the menu is about
         Spelling.Fill(menu, box, word?.Word, word is { } m ? speller.Suggestions(m.Word) : [],
@@ -283,17 +332,10 @@ public sealed partial class PageViewer
     /// <summary>The open editor's spell check: its language and the words underlined (dev script).</summary>
     internal string DevSpelling()
     {
-        if (_editor is RichTextBox && _paraSpeller is { } s && _paraUnderlines is { } u)
-            return $"paragraph {s.Language}: [{string.Join(", ", u.Found.Select(m => $"{m.Word}@{m.Start}"))}]";
+        if (_editor is RichTextBox && _paraUnderlines is { } u)
+            return $"paragraph {_paraSpeller?.Language ?? "-"}: [{string.Join(", ", u.Shown.Select(m => $"{m.Word}@{m.Start}"))}]";
         if (_editor is RichTextBox) return "paragraph: no spell check";
-        if (_editor is TextBox tb)
-        {
-            var words = new List<string>();
-            for (var i = 0; i < tb.Text.Length; i++)
-                if (tb.GetSpellingError(i) is not null && tb.GetSpellingErrorStart(i) == i)
-                    words.Add($"{tb.Text.Substring(i, tb.GetSpellingErrorLength(i))}@{i}");
-            return $"textbox {SpellCheck.GetIsEnabled(tb)} {tb.Language}: [{string.Join(", ", words)}]";
-        }
+        if (_editor is TextBox tb) return Spelling.DevState(tb);
         return "spelling: no editor open";
     }
 
