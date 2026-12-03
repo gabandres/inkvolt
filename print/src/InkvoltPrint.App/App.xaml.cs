@@ -187,6 +187,9 @@ public partial class App : Application
         // Started with Windows (--background): straight to the notification area, when it's still turned on.
         if (Tray is { KeepsRunning: true } && args.Contains(StartWithWindows.Argument)) Tray.HideWindow(atStartup: true);
         else MainWindow.Show();
+        // The printers connect after the window's first frame (below Render and Loaded); started hidden, the tray's checks read them.
+        var watching = _vm;
+        Dispatcher.BeginInvoke(watching.StartWatching, DispatcherPriority.Background);
         // A toast clicked after the packaged app had exited: open that printer (the icon off: the window is up, which is all a click does then).
         if (activation.ToastArguments is { } toastArguments && Tray is { } tray) Dispatcher.BeginInvoke(() => tray.HandleToast(toastArguments));
 

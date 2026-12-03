@@ -118,8 +118,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         // A queue printer chosen last time is listed a moment later (after the queues are read): selected then.
         _wantedSelection = QueueKinds.IsQueueId(state.SelectedUuid) ? state.SelectedUuid : null;
         _wantedScanner = PrinterList.IsScannerId(state.SelectedUuid) ? state.SelectedUuid : null;
-        Selected = Printers.FirstOrDefault(p => p.Uuid == state.SelectedUuid) ?? Printers.FirstOrDefault();
-        foreach (var p in Printers) p.Start();
+        Selected = Printers.FirstOrDefault(p => p.Uuid == state.SelectedUuid) ?? Printers.FirstOrDefault(); // connected from StartWatching
 
         if (pc.FixedDevices is var (queues, scanners)) // the made-up PC's: known at once, never read from Windows
         {
@@ -148,7 +147,21 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             _sweepDone = true;
             Reconcile(queues: true); // network queues no network printer claimed after the first sweep show now
         });
-        _discovery.Start();
+    }
+
+    private bool _watching;
+
+    /// <summary>
+    /// The remembered printers connect and discovery starts: once the window has drawn its first frame (App), so neither holds it up.
+    /// Each printer's first steps run on the UI thread until its first answer (and its code is compiled there the first time): 360 ms
+    /// for the demo's printers, which answer at once. Printers found or listed later start as they come.
+    /// </summary>
+    public void StartWatching()
+    {
+        if (_watching) return;
+        _watching = true;
+        foreach (var p in Printers.ToList()) p.Start();
+        _discovery?.Start();
     }
 
     public ObservableCollection<PrinterViewModel> Printers { get; } = [];
