@@ -135,8 +135,10 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var fleet = FleetPageModel(app: self)
     /// What Bonjour sees now, listed or not (Add a printer offers the removed ones).
     @ObservationIgnored private var nearby: [DiscoveredPrinter] = []
-    /// Bumped whenever the alert tracker changes (it isn't observable itself).
+    /// Bumped whenever what the menu bar shows of the alert tracker changes (it isn't observable itself).
     private var alertRevision = 0
+    /// What the menu bar showed of the alerts when `alertRevision` last moved: each printer's level and problem, then the icon's.
+    @ObservationIgnored private var alertsShown: [String] = []
     /// What the printers' hand-off to Inkvolt PDF last wrote.
     @ObservationIgnored private var handedOff: SuitePrinters?
     @ObservationIgnored private var handOffLater: Task<Void, Never>?
@@ -1019,7 +1021,13 @@ final class AppModel {
                 Notifier.post(title: title, body: text, printer: jobs[0].uuid, job: true)
             }
         }
-        alertRevision += 1
+        // Every reading of every printer comes through here: the menu bar's icon and menu are worked out again only when what
+        // they show of the alerts changed.
+        let now = printers.map { "\($0.id) \(tracker.level($0.id)) \(tracker.problem($0.id) ?? "")" } + ["\(tracker.overall)"]
+        if now != alertsShown {
+            alertsShown = now
+            alertRevision += 1
+        }
         let shown = tracker.shown()
         if shown != store.current.shownAlerts { store.change { $0.shownAlerts = shown } }
     }
