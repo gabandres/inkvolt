@@ -265,33 +265,66 @@ public static class PageRotate
     /// <paramref name="channels"/>: 1 for grey, 3 for BGR; rows are <paramref name="stride"/> bytes apart. Uncovered corners
     /// get <paramref name="fill"/>.
     /// </summary>
+    /// <remarks>
+    /// Each output pixel is the bilinear mix of the four it falls between. A pixel whose four all lie inside the page (all but a
+    /// thin border) reads them straight from their offsets; one at an edge counts what lies outside as <paramref name="fill"/>.
+    /// The arithmetic is the same either way, so the result doesn't depend on the path. (Every pixel through a closure with bounds
+    /// checks took about 1.3 s of processor time a 300 dpi letter page, the most of a scan's checks and OCR.)
+    /// </remarks>
     public static byte[] Rotate(byte[] pixels, int width, int height, int stride, int channels, double degrees, byte fill = 255)
     {
         var result = new byte[pixels.Length];
         Array.Fill(result, fill);
         var (sin, cos) = Math.SinCos(degrees * Math.PI / 180);
         var (cx, cy) = ((width - 1) / 2.0, (height - 1) / 2.0);
-        Parallel.For(0, height, y =>
+        Parallel.For(0, height, y => RotateRow(pixels, result, width, height, stride, channels, sin, cos, cx, cy, y, fill));
+        return result;
+    }
+
+    private static void RotateRow(byte[] pixels, byte[] result, int width, int height, int stride, int channels, double sin, double cos,
+        double cx, double cy, int y, byte fill)
+    {
+        var dy = y - cy;
+        var row = y * stride;
+        for (var x = 0; x < width; x++)
         {
-            var dy = y - cy;
-            for (var x = 0; x < width; x++)
+            // Where this output pixel comes from in the original.
+            var dx = x - cx;
+            var sx = cos * dx + sin * dy + cx;
+            var sy = -sin * dx + cos * dy + cy;
+            if (sx <= -1 || sy <= -1 || sx >= width || sy >= height) continue;
+            var x0 = (int)Math.Floor(sx);
+            var y0 = (int)Math.Floor(sy);
+            var fx = sx - x0;
+            var fy = sy - y0;
+            var at = row + x * channels;
+            if (x0 >= 0 && y0 >= 0 && x0 + 1 < width && y0 + 1 < height)
             {
-                // Where this output pixel comes from in the original.
-                var dx = x - cx;
-                var sx = cos * dx + sin * dy + cx;
-                var sy = -sin * dx + cos * dy + cy;
-                if (sx <= -1 || sy <= -1 || sx >= width || sy >= height) continue;
-                var (x0, y0) = ((int)Math.Floor(sx), (int)Math.Floor(sy));
-                var (fx, fy) = (sx - x0, sy - y0);
+                var i00 = y0 * stride + x0 * channels;
+                var i01 = i00 + stride;
                 for (var c = 0; c < channels; c++)
                 {
-                    double At(int px, int py) => px < 0 || py < 0 || px >= width || py >= height ? fill : pixels[py * stride + px * channels + c];
-                    var top = At(x0, y0) * (1 - fx) + At(x0 + 1, y0) * fx;
-                    var bottom = At(x0, y0 + 1) * (1 - fx) + At(x0 + 1, y0 + 1) * fx;
-                    result[y * stride + x * channels + c] = (byte)Math.Clamp(Math.Round(top * (1 - fy) + bottom * fy), 0, 255);
+                    var top = pixels[i00 + c] * (1 - fx) + pixels[i00 + channels + c] * fx;
+                    var bottom = pixels[i01 + c] * (1 - fx) + pixels[i01 + channels + c] * fx;
+                    result[at + c] = Mixed(top * (1 - fy) + bottom * fy);
                 }
+                continue;
             }
-        });
-        return result;
+            for (var c = 0; c < channels; c++)
+            {
+                var top = At(x0, y0, c) * (1 - fx) + At(x0 + 1, y0, c) * fx;
+                var bottom = At(x0, y0 + 1, c) * (1 - fx) + At(x0 + 1, y0 + 1, c) * fx;
+                result[at + c] = Mixed(top * (1 - fy) + bottom * fy);
+            }
+        }
+
+        double At(int px, int py, int c) => px < 0 || py < 0 || px >= width || py >= height ? fill : pixels[py * stride + px * channels + c];
+    }
+
+    /// <summary>A mix of byte values back to a byte, rounded as <see cref="Math.Round(double)"/> rounds (half to even).</summary>
+    private static byte Mixed(double value)
+    {
+        var rounded = Math.Round(value);
+        return rounded <= 0 ? (byte)0 : rounded >= 255 ? (byte)255 : (byte)rounded;
     }
 }

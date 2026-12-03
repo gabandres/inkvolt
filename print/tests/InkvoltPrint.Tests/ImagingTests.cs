@@ -122,6 +122,53 @@ public class ImagingTests
         Assert.Equal(skewed.Pixels, PageRotate.Rotate(skewed.Pixels, W, H, W, 1, 0));
     }
 
+    [Theory]
+    [InlineData(1, 0.7)]
+    [InlineData(1, -4)]
+    [InlineData(1, 33.3)]
+    [InlineData(3, 2.5)]
+    [InlineData(3, -90)]
+    [InlineData(3, 181)]
+    public void Rotation_is_the_bilinear_mix_at_every_pixel_edges_included(int channels, double degrees)
+    {
+        // The fast path inside the page and the edge path against the plain per-pixel definition, byte for byte.
+        const int width = 37, height = 23;
+        var stride = width * channels + 5; // padded rows
+        var pixels = new byte[stride * height];
+        new Random(7).NextBytes(pixels);
+
+        var turned = PageRotate.Rotate(pixels, width, height, stride, channels, degrees, fill: 240);
+
+        Assert.Equal(RotatedPlainly(pixels, width, height, stride, channels, degrees, 240), turned);
+    }
+
+    /// <summary>Rotation as first written: every pixel through one bounds-checked read (the definition the fast path keeps).</summary>
+    private static byte[] RotatedPlainly(byte[] pixels, int width, int height, int stride, int channels, double degrees, byte fill)
+    {
+        var result = new byte[pixels.Length];
+        Array.Fill(result, fill);
+        var (sin, cos) = Math.SinCos(degrees * Math.PI / 180);
+        var (cx, cy) = ((width - 1) / 2.0, (height - 1) / 2.0);
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var (dx, dy) = (x - cx, y - cy);
+                var sx = cos * dx + sin * dy + cx;
+                var sy = -sin * dx + cos * dy + cy;
+                if (sx <= -1 || sy <= -1 || sx >= width || sy >= height) continue;
+                var (x0, y0) = ((int)Math.Floor(sx), (int)Math.Floor(sy));
+                var (fx, fy) = (sx - x0, sy - y0);
+                for (var c = 0; c < channels; c++)
+                {
+                    double At(int px, int py) => px < 0 || py < 0 || px >= width || py >= height ? fill : pixels[py * stride + px * channels + c];
+                    var top = At(x0, y0) * (1 - fx) + At(x0 + 1, y0) * fx;
+                    var bottom = At(x0, y0 + 1) * (1 - fx) + At(x0 + 1, y0 + 1) * fx;
+                    result[y * stride + x * channels + c] = (byte)Math.Clamp(Math.Round(top * (1 - fy) + bottom * fy), 0, 255);
+                }
+            }
+        return result;
+    }
+
     [Fact]
     public void Rotation_keeps_colour_channels_apart()
     {
