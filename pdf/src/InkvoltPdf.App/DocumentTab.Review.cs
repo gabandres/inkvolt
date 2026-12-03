@@ -604,6 +604,7 @@ public partial class DocumentTab
 
     private void RefreshCommentList()
     {
+        UiCounters.CommentFilter++;
         var all = _annotations.Where(a => !a.IsInkvoltPdfStamp).ToDictionary(a => a.Id);
         // A group's members (Replace Text's strike-out) are part of its head: one item; a loop of groups or replies, items of their own.
         var byId = Annotations.AsListed(all.Values).ToDictionary(a => a.Id);

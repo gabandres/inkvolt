@@ -266,6 +266,13 @@ public sealed partial class PageViewer : ScrollViewer
     internal int DevBlankVisiblePages() =>
         _engine is null ? 0 : VisiblePages(Viewport).Count(p => !_failed.Contains(p) && !_full.ContainsKey(p) && !_stale.ContainsKey(p));
 
+    /// <summary>Dev scripts (<c>wheelzoom</c>): the page and point (points) under a viewport point.</summary>
+    internal (int Page, double X, double Y) DevPagePointAt(Point viewportPoint)
+    {
+        var a = CaptureAnchor(viewportPoint);
+        return (a.Page, a.Xpt, a.Ypt);
+    }
+
     private long _lastScroll; // Environment.TickCount64 of the view's last scroll
 
     /// <summary>
@@ -469,6 +476,7 @@ public sealed partial class PageViewer : ScrollViewer
     private void Relayout(Anchor? anchor)
     {
         if (_engine is null) return;
+        UiCounters.Relayout++;
         if (_zoomMode != ZoomMode.Custom && ViewW > 0)
             _zoom = Math.Clamp(FitZoom(), MinZoom, MaxZoom);
 
@@ -572,6 +580,7 @@ public sealed partial class PageViewer : ScrollViewer
         }
 
         _surface.SetExtent(extentW, extentH);
+        UiCounters.LayoutForced += 2;
         UpdateLayout();
         if (anchor is { } a) RestoreAnchor(a);
         CenterCurrentRow();
@@ -1183,6 +1192,7 @@ public sealed partial class PageViewer : ScrollViewer
 
     private void PaintPages(DrawingContext dc, FrameworkElement target, Rect vp)
     {
+        UiCounters.PagePaint++;
         var engine = _engine!;
         var dpi = DpiScale;
         var deviceScale = _zoom * PtToDip * dpi;
@@ -1707,12 +1717,18 @@ public sealed partial class PageViewer : ScrollViewer
             : Loc.Format(Strings.Viewer_SnapshotFailed, ex.Message)));
     }
 
+    /// <summary>Ctrl+wheel: a notch (120) is a zoom step, a precision touchpad's smaller delta a share of 20 %, about <paramref name="at"/> (viewport).</summary>
+    internal void WheelZoom(int delta, Point at)
+    {
+        if (Math.Abs(delta) >= 120 && delta % 120 == 0) ZoomStep(delta > 0 ? 1 : -1, at);
+        else SetZoom(_zoom * Math.Pow(1.2, delta / 120.0), at);
+    }
+
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
-            if (Math.Abs(e.Delta) >= 120 && e.Delta % 120 == 0) ZoomStep(e.Delta > 0 ? 1 : -1, e.GetPosition(this));
-            else SetZoom(_zoom * Math.Pow(1.2, e.Delta / 120.0), e.GetPosition(this));
+            WheelZoom(e.Delta, e.GetPosition(this));
             e.Handled = true;
             return;
         }

@@ -617,6 +617,7 @@ public sealed partial class PageViewer
         if (widget is not null) RaiseAction(widget, FormTrigger.Focus);
         // At once: keys typed right after the click may already be queued while the window is held up, and they belong to this
         // field. Again once it is laid out and shown, for an editor that couldn't take the focus yet.
+        UiCounters.LayoutForced++;
         _overlay.UpdateLayout();
         if (ReferenceEquals(_editor, editor)) FocusEditor(editor); // laying out may have closed it
         editor.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>

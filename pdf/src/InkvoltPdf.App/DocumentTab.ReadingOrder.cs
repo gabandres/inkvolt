@@ -284,6 +284,7 @@ public partial class DocumentTab
     private void FocusSelectedPiece()
     {
         if (RoList.SelectedItem is null && RoList.Items.Count > 0) RoList.SelectedIndex = 0;
+        UiCounters.LayoutForced++;
         RoList.UpdateLayout();
         if (RoList.SelectedItem is not null && RoList.ItemContainerGenerator.ContainerFromItem(RoList.SelectedItem) is ListBoxItem c) c.Focus();
         else RoList.Focus();

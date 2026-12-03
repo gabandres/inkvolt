@@ -325,6 +325,8 @@ public partial class DocumentTab : UserControl, IDisposable
 
     private void RaiseState()
     {
+        UiCounters.StateRaised++;
+        UiCounters.StateShown++;
         UpdatePill();
         UpdatePaneDetail();
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -1031,6 +1033,7 @@ public partial class DocumentTab : UserControl, IDisposable
         _syncingSelection = true;
         Thumbs.SelectedIndex = page;
         Thumbs.ScrollIntoView(_thumbs[page]);
+        UiCounters.ThumbScroll++;
         _syncingSelection = false;
     }
 

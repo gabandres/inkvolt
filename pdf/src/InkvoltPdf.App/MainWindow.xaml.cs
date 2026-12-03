@@ -259,6 +259,7 @@ public partial class MainWindow : Window
     /// <summary>Tabs that would read the same get their file name or folder added (a title from the document can repeat).</summary>
     private void RelabelTabs()
     {
+        UiCounters.Relabel++;
         var labels = TabLabels.For([.. _tabs.Select(t => (t.Title, t.Tab.Session.FilePath))]);
         for (var i = 0; i < _tabs.Count; i++) _tabs[i].Label = labels[i];
     }
@@ -2724,6 +2725,7 @@ public partial class MainWindow : Window
 
     private void UpdateUi()
     {
+        UiCounters.FullUi++;
         var t = ActiveTab;
         var has = _tabs.Count > 0;
         DocsHost.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
@@ -2791,6 +2793,7 @@ public partial class MainWindow : Window
         RedoMenu.Header = t?.Session.RedoLabel is { } r ? Loc.Format(Strings.Main_RedoWhatMenu, r) : Strings.Main_RedoMenu;
         UndoButton.ToolTip = Cmd.Tip(t?.Session.UndoLabel is { } u2 ? Loc.Format(Strings.Main_UndoWhat, u2) : Strings.Common_Undo, Cmd.Undo);
         RedoButton.ToolTip = Cmd.Tip(t?.Session.RedoLabel is { } r2 ? Loc.Format(Strings.Main_RedoWhat, r2) : Strings.Common_Redo, Cmd.Redo);
+        UiCounters.Requery++;
         CommandManager.InvalidateRequerySuggested();
     }
 
