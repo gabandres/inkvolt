@@ -38,7 +38,7 @@ namespace InkvoltPdf.App;
 /// pro key|remove · proenforce on|off · proshot out.png · prostate</c>. Split view: <c>split h|v|off · switchpane · splitstate</c>. AI assistant (no network): <c>aiconfig Ollama|LMStudio|url model [context] · aioff ·
 /// aifake answer text|error401|refused|missing|translate [ms]|tools name {json};name {json}|notools · askedit request · askeditstate · aipane on|off · aisummarize all|range · aiask question · aiexplain · aistate · aiconversation · aisave last|all [word|pdf|comment|audio [path]] · aiaudio all|range path.wav|.mp3 · aiaudiostate · translate Language [pages] · translatestate ·
 /// dialogfill check0=on … [expand]</c>. Store updates (no Store): <c>updatefake none|ready|mandatory|error · updatecheck [startup] · updatestate</c>. Start page: <c>recents</c> (recent files listed, previews asked and drawn). Compare: <c>compare old.pdf new.pdf ·
-/// compareshot out.png · comparemode text|visual · comparenext [n] · compareselect i · comparezoom percent|fit · comparegroup wording|moved|formatting|visual on|off · comparelist n · comparetext old|new page · comparestate · comparereport</c>.
+/// compareshot out.png · comparemode text|visual · comparenext [n] · compareselect i · comparezoom percent|fit · comparegroup wording|moved|formatting|visual on|off · comparelist n · comparetext old|new page · comparestate · compareuia [i] · comparereport</c>.
 /// Search Folders: <c>foldersearch · indexadd folder · indexwait [s] · indexstate · indexsearch text · indexoption case|whole|accents on|off · indexopen i · indexpause on|off · indexremove · indexlatency ms · foldersearchshot out.png</c>.
 /// Ask Across Folders (aifake answers): <c>folderask question · folderaskfiles a.pdf|b.pdf (ask in these PDFs; "folders" asks in the indexed folders again) · folderaskstate · folderaskopen i</c> (click the last answer's link i: logs the tab's file and page).
 /// Search by meaning (aifake makes stand-in embeddings): <c>meaningsetup model|off · indexoption meaning on|off · folderaskmeaning on|off · meaningstate</c>.
@@ -1566,6 +1566,20 @@ internal static partial class DevScript
                 break;
             }
             case "comparestate": log.Add(Application.Current.Windows.OfType<CompareWindow>().Last().DevDescribe()); break;
+            case "compareuia":
+            {
+                // compareuia [i]: the page pairs UI Automation lists (every one, though only those near the view are realized);
+                // with i, row i is brought into view through its ScrollItem pattern.
+                var cw = Application.Current.Windows.OfType<CompareWindow>().Last();
+                if (arg.Length > 0)
+                {
+                    log.Add($"compareuia scroll {arg}: {cw.DevAutomationScrollTo(int.Parse(arg))}");
+                    await Task.Delay(300);
+                }
+                var (listed, realized, last) = cw.DevAutomationRows();
+                log.Add($"compareuia: listed={listed} realized={realized} last='{last}'");
+                break;
+            }
             case "comparereport":
                 await Application.Current.Windows.OfType<CompareWindow>().Last().DevReportAsync();
                 log.Add($"tabs: {window.TabCount}, active '{window.ActiveTab?.Session.DisplayName}' {Annotations(window.ActiveTab!)}");
