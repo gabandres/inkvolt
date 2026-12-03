@@ -248,12 +248,15 @@ public sealed partial class SpellChecker(ISpellingDictionary dictionary, bool sk
     private static partial Regex LanguageTag();
 
     /// <summary>The language a document says its text is in (its catalog's /Lang), or null when it says none or can't be read.</summary>
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static string? DocumentLanguage(PdfSharp.Pdf.PdfDocument doc) => Tag(PdfObj.Text(doc.Internals.Catalog.Elements["/Lang"]));
+
     public static string? DocumentLanguage(byte[] data, string? password)
     {
         try
         {
             using var doc = PdfObj.Open(data, password, PdfDocumentOpenMode.Import);
-            return Tag(PdfObj.Text(doc.Internals.Catalog.Elements["/Lang"]));
+            return DocumentLanguage(doc);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

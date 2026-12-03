@@ -113,23 +113,26 @@ public static partial class Annotations
             foreach (var what in new[] { "comments", "attachments", "signature stamps", "links" }) failed(what, ex);
             return new PageAnnotations([], [], [], []);
         }
-        using (doc)
+        using (doc) return ReadPages(doc, failed);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static PageAnnotations ReadPages(PdfDocument doc, Action<string, Exception> failed)
+    {
+        IReadOnlyList<T> Part<T>(string what, Func<PdfDocument, IReadOnlyList<T>> read)
         {
-            IReadOnlyList<T> Part<T>(string what, Func<PdfDocument, IReadOnlyList<T>> read)
+            try
             {
-                try
-                {
-                    return read(doc);
-                }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
-                {
-                    failed(what, ex);
-                    return [];
-                }
+                return read(doc);
             }
-            return new PageAnnotations(Part("comments", Read), Part("attachments", Attachments.List), Part("signature stamps", SignatureStamps.Read),
-                Part("links", d => Links.Read(d)));
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                failed(what, ex);
+                return [];
+            }
         }
+        return new PageAnnotations(Part("comments", Read), Part("attachments", Attachments.List), Part("signature stamps", SignatureStamps.Read),
+            Part("links", d => Links.Read(d)));
     }
 
     internal static IReadOnlyList<AnnotationInfo> Read(PdfDocument doc)

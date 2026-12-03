@@ -85,6 +85,12 @@ public static class TextLayer
     public static bool HasSuspectWords(byte[] data, string? password)
     {
         using var doc = PdfObj.Open(data, password, PdfDocumentOpenMode.Import);
+        return HasSuspectWords(doc);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static bool HasSuspectWords(PdfDocument doc)
+    {
         for (var i = 0; i < doc.PageCount; i++)
             if (FindLayer(doc.Pages[i]) is { } layer && ParseWords(layer.Text) is { } words && words.Any(w => w.IsSuspect))
                 return true;

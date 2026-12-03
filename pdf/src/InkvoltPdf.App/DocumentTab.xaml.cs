@@ -511,28 +511,30 @@ public partial class DocumentTab : UserControl, IDisposable
     {
         if (!Session.IsPdf) return;
         var ticket = ++_annotationLoad;
-        var session = Session;
         var content = Session.ContentKey;
-        var pw = Session.Password;
         IReadOnlyList<FormWidget> widgets = [];
         IReadOnlyList<TextStamp> stamps = [];
         IReadOnlyList<int>? rotations = null;
+        // One read of the content for these and the other views' readers (a file without fields or annotations: none).
+        var reads = DocumentReads.For(Session);
+        var (readWidgets, readStamps, readRotations) =
+            (reads.ReadAsync(DocumentReaders.Widgets), reads.ReadAsync(DocumentReaders.TextStamps), reads.ReadAsync(DocumentReaders.PageRotations));
         try
         {
-            (widgets, stamps, rotations) = await Task.Run(() =>
-            {
-                // A huge file opened in place without fields or annotations isn't read for them.
-                if (!session.MayContain("/AcroForm") && !session.MayContain("/Annots")) return ([], [], null);
-                var data = session.Data;
-                var w = FormEditor.Read(data, pw);
-                var s = TextStamps.Read(data, pw);
-                // Field editors on turned pages follow the page's /Rotate (only needed when there are fields).
-                return (w, s, w.Count > 0 ? ReadRotations(data, pw) : null);
-            });
+            (widgets, stamps) = (await readWidgets, await readStamps);
         }
         catch (Exception ex)
         {
             Log.Write($"Reading form fields failed: {ex.Message}");
+        }
+        try
+        {
+            // Field editors on turned pages follow the page's /Rotate (only needed when there are fields).
+            if (widgets.Count > 0) rotations = await readRotations;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Write($"Reading page rotations failed: {ex.Message}");
         }
         if (ticket != _annotationLoad || _disposed) return;
         _annotationsData = content;
@@ -546,23 +548,6 @@ public partial class DocumentTab : UserControl, IDisposable
         FormBar.Visibility = fields > 0 && !_formBarDismissed && !IsDesigningForm ? Visibility.Visible : Visibility.Collapsed;
         FormBarText.Text = Loc.Plural(fields, Strings.Tab_FormBar_One, Strings.Tab_FormBar_Many, Cmd.Tip(Strings.Common_Save, Cmd.Save));
         RaiseState();
-    }
-
-    /// <summary>Each page's /Rotate, or null if the document can't be read that way.</summary>
-    private static int[]? ReadRotations(byte[] data, string? password)
-    {
-        try
-        {
-            using var doc = PdfObj.Read(data, password, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import);
-            var rotations = new int[doc.PageCount];
-            for (var i = 0; i < rotations.Length; i++) rotations[i] = doc.Pages[i].Rotate;
-            return rotations;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            Log.Write($"Reading page rotations failed: {ex.Message}");
-            return null;
-        }
     }
 
     /// <summary>Dev scripts (<c>slowfill</c>): how much longer each batch of field values takes, as on a PC under load.</summary>

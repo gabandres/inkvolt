@@ -134,7 +134,7 @@ public static class FormDesign
         return ReadIn(doc);
     }
 
-    private static List<DesignField> ReadIn(PdfDocument doc)
+    internal static List<DesignField> ReadIn(PdfDocument doc)
     {
         var acro = PdfObj.Dict(doc.Internals.Catalog.Elements["/AcroForm"]);
         var fields = new List<FormEditor.Field>();

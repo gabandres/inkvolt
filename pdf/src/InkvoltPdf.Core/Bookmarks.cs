@@ -48,6 +48,12 @@ public static class Bookmarks
     public static IReadOnlyList<Bookmark> Read(byte[] data, string? password)
     {
         using var doc = PdfObj.Open(data, password, PdfDocumentOpenMode.Import);
+        return Read(doc);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static IReadOnlyList<Bookmark> Read(PdfDocument doc)
+    {
         var id = 0;
         return Convert(PdfStructure.ReadOutline(doc));
 

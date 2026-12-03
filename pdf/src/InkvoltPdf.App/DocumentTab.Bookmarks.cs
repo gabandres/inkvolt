@@ -262,8 +262,7 @@ public partial class DocumentTab
         }
 
         var data = Session.Data;
-        var password = Session.Password;
-        _ = Task.Run(() => Bookmarks.Read(data, password)).ContinueWith(t =>
+        _ = DocumentReads.For(Session).ReadAsync(DocumentReaders.Bookmarks).ContinueWith(t => // with the other views' readers, over one read
         {
             if (_disposed || generation != _outlineGeneration || !ReferenceEquals(data, Session.Data)) return;
             if (t.IsFaulted)

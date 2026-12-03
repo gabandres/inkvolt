@@ -124,6 +124,26 @@ public sealed partial class DocumentSession : IDisposable
             return true;
         }
     }
+    /// <summary><see cref="MayContain(string)"/> of the content <paramref name="key"/> (<see cref="ContentKey"/>), true once it is no longer the content.</summary>
+    internal bool MayContain(object key, string name)
+    {
+        if (key is byte[] data) return !IsPdf || PdfNames.MayContain(PdfNames.ScanOnce(data), name);
+        lock (_dataGate)
+            if (!ReferenceEquals(_inPlace, key)) return true;
+        return MayContain(name);
+    }
+
+    /// <summary>The bytes of the content <paramref name="key"/> (<see cref="ContentKey"/>).</summary>
+    /// <exception cref="IOException">A file opened in place changed on disk before it was read.</exception>
+    /// <exception cref="InvalidOperationException">The content is another one now (a file opened in place, replaced by an edit before it was read).</exception>
+    internal byte[] DataOf(object key)
+    {
+        if (key is byte[] data) return data;
+        lock (_dataGate)
+            if (!ReferenceEquals(_inPlace, key)) throw new InvalidOperationException(PdfStrings.Doc_CantRead);
+        return Data;
+    }
+
     /// <summary>The password the document was opened with; replaced by the permissions password once the user gives it for an edit.</summary>
     public string? Password { get; private set; }
     /// <summary>

@@ -477,7 +477,8 @@ public partial class DocumentTab
             var online = _onlineRevocation;
             var previous = refresh is not null && before is not null && ReferenceEquals(_reviewData, before) ? _review : null;
             var want = previous is null ? DocumentViews.All : refresh!.What;
-            info = await Task.Run(() => ReadReview(session, pw, first, wantTitle, online, want, previous));
+            var reads = DocumentReads.For(session);
+            info = await Task.Run(() => ReadReview(session, reads, pw, first, wantTitle, online, want, previous));
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -534,20 +535,21 @@ public partial class DocumentTab
     }
 
     /// <summary>
-    /// What the review panes show, read from the session's bytes. A huge file opened in place is read (and parsed) only
-    /// for what its bytes mention: a reader none of whose names it mentions gets what it returns for a file without them.
+    /// What the review panes show, read from the content's one read (<see cref="DocumentReads"/>, which skips a reader
+    /// none of whose names the bytes mention), but the signatures, which are checked against the bytes themselves.
     /// </summary>
     /// <param name="want">What to read (<see cref="DocumentViews"/>); the rest is <paramref name="previous"/>'s (null: read everything).</param>
-    private static ReviewInfo ReadReview(DocumentSession session, string? pw, bool first, bool wantTitle, RevocationSnapshot? online, DocumentViews want = DocumentViews.All,
-        ReviewInfo? previous = null)
+    private static ReviewInfo ReadReview(DocumentSession session, DocumentReads reads, string? pw, bool first, bool wantTitle, RevocationSnapshot? online,
+        DocumentViews want = DocumentViews.All, ReviewInfo? previous = null)
     {
         bool Wants(DocumentViews views) => previous is null || (want & views) != 0;
-        T Try<T>(string what, string[] names, Func<byte[], T> read, T fallback, T absent)
+        // Every reader is asked for first, so they all run over the one read of the document.
+        Task<T>? Ask<T>(bool wanted, DocumentReader<T> reader) => wanted ? reads.ReadAsync(reader) : null;
+        T Take<T>(Task<T> asked, string what, T fallback)
         {
-            if (!names.Any(session.MayContain)) return absent;
             try
             {
-                return read(session.Data);
+                return asked.GetAwaiter().GetResult();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -555,27 +557,44 @@ public partial class DocumentTab
                 return fallback;
             }
         }
-        var labels = Wants(DocumentViews.Labels) ? Try("page labels", ["/PageLabels"], d => DocumentFeatures.PageLabels(d, pw), null, null) : previous!.Labels;
-        // Comments, attachments, signature stamps and links from one read of the document (each part failing alone, logged).
-        var marks = Wants(DocumentViews.Comments)
-            ? Try("page annotations", ["/Annots", "/EmbeddedFiles"],
-                d => Annotations.ReadPages(d, pw, (what, ex) => Log.Write($"Reading {what} failed: {ex.Message}")), new PageAnnotations([], [], [], []), new PageAnnotations([], [], [], []))
-            : new PageAnnotations(previous!.Annotations, previous.Attachments, previous.SignatureStamps, previous.Links);
-        var layers = Wants(DocumentViews.Layers) ? Try<IReadOnlyList<LayerInfo>>("layers", ["/OCProperties"], d => Layers.List(d, pw), [], []) : previous!.Layers;
-        var order = !Wants(DocumentViews.Layers) ? previous!.LayerOrder
-            : layers.Count > 0 ? Try<IReadOnlyList<LayerOrderNode>>("layer order", ["/OCProperties"], d => Layers.ReadOrder(d, pw), [], []) : [];
+        var askLabels = Ask(Wants(DocumentViews.Labels), DocumentReaders.Labels);
+        var askMarks = Ask(Wants(DocumentViews.Comments), DocumentReaders.Marks);
+        var askLayers = Ask(Wants(DocumentViews.Layers), DocumentReaders.Layers);
+        var askOrder = Ask(Wants(DocumentViews.Layers), DocumentReaders.LayerOrder);
+        var askXfa = Ask(first, DocumentReaders.Xfa);
+        var askPrefs = Ask(first, DocumentReaders.ViewerPrefs);
+        var askTitle = Ask(wantTitle && Wants(DocumentViews.Metadata), DocumentReaders.Title);
+        var askSuspects = Ask(first, DocumentReaders.SuspectWords);
+
+        var labels = askLabels is null ? previous!.Labels : Take(askLabels, "page labels", null);
+        // Comments, attachments, signature stamps and links from one reader (each part failing alone, logged).
+        var marks = askMarks is null
+            ? new PageAnnotations(previous!.Annotations, previous.Attachments, previous.SignatureStamps, previous.Links)
+            : Take(askMarks, "page annotations", new PageAnnotations([], [], [], []));
+        var layers = askLayers is null ? previous!.Layers : Take(askLayers, "layers", []);
+        var order = askOrder is null ? previous!.LayerOrder : layers.Count > 0 ? Take(askOrder, "layer order", []) : [];
         // A repaired file's signatures are never presented as checked against the repaired bytes.
-        var sigs = Try<IReadOnlyList<SignatureInfo>?>("signatures", ["/ByteRange"], d => Signatures.Verify(d, pw, online, session.RepairedLength), null, []);
-        var xfa = first ? Try<(bool, bool)?>("XFA", ["/XFA"], d => FormEditor.HasXfa(d, pw), null, (false, false)) : null;
-        var prefs = first
-            ? Try<ViewerPrefs?>("opening settings", ["/PageMode", "/PageLayout", "/ViewerPreferences", "/OpenAction"], d => DocumentFeatures.ReadViewerPrefs(d, pw), null,
-                new ViewerPrefs(null, null, null, false))
-            : null;
-        var title = !wantTitle ? null
-            : Wants(DocumentViews.Metadata) ? Try<string?>("title", ["/Title"], d => PageEditor.ReadMetadata(d, pw).Title, null, "") : previous!.Title;
+        IReadOnlyList<SignatureInfo>? sigs = [];
+        if (session.MayContain("/ByteRange"))
+        {
+            try
+            {
+                sigs = Signatures.Verify(session.Data, pw, online, session.RepairedLength);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Write($"Reading signatures failed: {ex.Message}");
+                sigs = null;
+            }
+        }
+        (bool, bool)? xfa = askXfa is null ? null : Take<(bool, bool)?>(Nullable(askXfa), "XFA", null);
+        var prefs = askPrefs is null ? null : Take<ViewerPrefs?>(askPrefs!, "opening settings", null);
+        var title = !wantTitle ? null : askTitle is null ? previous!.Title : Take(askTitle, "title", null);
         // A file recognized by Batch or a scan (or Recognize Text, then saved) with suspect words left: they can be reviewed.
-        var suspects = first && Try("suspect words", [TextLayer.FontPrefix], d => TextLayer.HasSuspectWords(d, pw), false, false);
+        var suspects = askSuspects is not null && Take(askSuspects, "suspect words", false);
         return new ReviewInfo(labels, marks.Comments, marks.Attachments, layers, order, sigs, xfa, prefs, title, marks.SignatureStamps, marks.Links, suspects);
+
+        static async Task<(bool, bool)?> Nullable(Task<(bool HasXfa, bool XfaOnly)> task) => await task;
     }
 
     /// <summary>Honors the document's opening settings (only for files without a remembered position).</summary>

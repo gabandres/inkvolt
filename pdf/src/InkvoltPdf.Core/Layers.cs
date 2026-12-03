@@ -23,7 +23,7 @@ public static class Layers
         return ListIn(doc);
     }
 
-    private static List<LayerInfo> ListIn(PdfDocument doc)
+    internal static List<LayerInfo> ListIn(PdfDocument doc)
     {
         var props = PdfObj.Dict(doc.Internals.Catalog.Elements["/OCProperties"]);
         if (PdfObj.Array(props?.Elements["/OCGs"]) is not { } ocgs) return [];
@@ -48,6 +48,12 @@ public static class Layers
     public static IReadOnlyList<LayerOrderNode> ReadOrder(byte[] data, string? password)
     {
         using var doc = PdfObj.Open(data, password, PdfDocumentOpenMode.Import, PdfStrings.Layer_CantRead);
+        return ReadOrder(doc);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static IReadOnlyList<LayerOrderNode> ReadOrder(PdfDocument doc)
+    {
         var props = PdfObj.Dict(doc.Internals.Catalog.Elements["/OCProperties"]);
         var known = ListIn(doc).Select(l => l.Id).ToHashSet();
         if (PdfObj.Array(PdfObj.Dict(props?.Elements["/D"])?.Elements["/Order"]) is not { } order)

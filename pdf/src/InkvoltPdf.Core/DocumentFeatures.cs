@@ -32,6 +32,12 @@ public static class DocumentFeatures
     public static string[]? PageLabels(byte[] data, string? password)
     {
         using var doc = PdfObj.Open(data, password, PdfDocumentOpenMode.Import);
+        return PageLabels(doc);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static string[]? PageLabels(PdfDocument doc)
+    {
         var tree = PdfObj.Dict(doc.Internals.Catalog.Elements["/PageLabels"]);
         if (tree is null) return null;
         var ranges = PdfObj.NumberTree(tree).Where(e => e.Key >= 0).OrderBy(e => e.Key).ToList();
@@ -106,6 +112,12 @@ public static class DocumentFeatures
     public static ViewerPrefs ReadViewerPrefs(byte[] data, string? password)
     {
         using var doc = PdfObj.Open(data, password, PdfDocumentOpenMode.Import);
+        return ReadViewerPrefs(doc);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static ViewerPrefs ReadViewerPrefs(PdfDocument doc)
+    {
         var catalog = doc.Internals.Catalog;
         PageModeKind? mode = PdfObj.Name(catalog.Elements["/PageMode"]) switch
         {

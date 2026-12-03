@@ -255,11 +255,10 @@ public partial class DocumentTab
         if (!IsDesigningForm) return;
         var ticket = ++_designLoad;
         var data = Session.Data;
-        var pw = Session.Password;
         IReadOnlyList<DesignField> fields;
         try
         {
-            fields = await Task.Run(() => FormDesign.Read(data, pw));
+            fields = await DocumentReads.For(Session).ReadAsync(DocumentReaders.FormDesignFields); // with the other views' readers, over one read
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

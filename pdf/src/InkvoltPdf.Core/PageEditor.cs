@@ -257,6 +257,12 @@ public static partial class PageEditor
     public static PdfMetadata ReadMetadata(byte[] data, string? password)
     {
         using var doc = Open(data, password, PdfDocumentOpenMode.Import);
+        return ReadMetadata(doc);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static PdfMetadata ReadMetadata(PdfDocument doc)
+    {
         var info = doc.Info;
         return new PdfMetadata(info.Title, info.Author, info.Subject, info.Keywords, info.Creator, info.Producer,
             TryDate(() => info.CreationDate), TryDate(() => info.ModificationDate), $"{doc.Version / 10}.{doc.Version % 10}");

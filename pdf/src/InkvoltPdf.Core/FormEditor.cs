@@ -130,6 +130,12 @@ public static partial class FormEditor
     public static (bool HasXfa, bool XfaOnly) HasXfa(byte[] data, string? password)
     {
         using var doc = Open(data, password, PdfDocumentOpenMode.Import);
+        return HasXfa(doc);
+    }
+
+    /// <summary>The same, of a document read for import (one read shared by several readers: <see cref="DocumentReads"/>).</summary>
+    internal static (bool HasXfa, bool XfaOnly) HasXfa(PdfDocument doc)
+    {
         var catalog = doc.Internals.Catalog;
         var acro = PdfObj.Dict(catalog.Elements["/AcroForm"]);
         if (acro?.Elements.ContainsKey("/XFA") != true) return (false, false);
@@ -696,7 +702,7 @@ public static partial class FormEditor
         if (!acro.Elements.ContainsKey("/DA")) acro.Elements["/DA"] = new PdfString("/Helv 0 Tf 0 g");
     }
 
-    private static IReadOnlyList<FormWidget> ReadWidgets(PdfDocument doc)
+    internal static IReadOnlyList<FormWidget> ReadWidgets(PdfDocument doc)
     {
         var acro = PdfObj.Dict(doc.Internals.Catalog.Elements["/AcroForm"]);
         var fields = new List<Field>();

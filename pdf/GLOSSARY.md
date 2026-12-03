@@ -100,6 +100,10 @@ locality) are used in their usual sense: the interface is everything a caller mu
 - **Content refresh** (`Core/ContentRefresh.cs`): what a document change makes stale, view by view (`DocumentViews`:
   page layout, pictures, text, fields, comments, outline...): the tab, the page view and the panes reload that and keep
   the rest. Signatures are always read again (an edit changes what they cover).
+- **Document reads** (`Core/DocumentReads.cs`): the views' readers (`DocumentReaders`: fields, Fill & Sign items, labels,
+  comments, layers, bookmarks, Prepare Form's fields...) of one content, run on one worker over one import read of it;
+  a reader whose names the bytes never mention isn't run. Results are kept with the content, so an undo or redo back to
+  one of the last few contents reads nothing again.
 - **Translated copy** (`Core/Translation.cs`, `Core/ContentEditor.Translate.cs`): a new document in another language, made in
   three stages: the **plan** (the pages' paragraphs, nothing sent), the **answers** (what the model said, each checked; a
   stopped run keeps its answers) and **apply** (one pass over the pages, each paragraph written in its box at the largest
