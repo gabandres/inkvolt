@@ -72,6 +72,9 @@ public sealed class RecentItem(string path, string detail) : INotifyPropertyChan
         }
     }
 
+    /// <summary>Its preview was asked for (drawn, or checked against the one kept) since the list was made: not asked again.</summary>
+    internal bool PreviewAsked { get; set; }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -140,6 +143,13 @@ public partial class MainWindow : Window
         RestorePlacement();
         BindCommands();
         FillDrawMenu(DrawMenu);
+        // The recent files' previews are drawn for the cards on screen, only while the start page shows.
+        StartPage.IsVisibleChanged += (_, _) =>
+        {
+            if (StartPage.IsVisible) QueueVisiblePreviews();
+            else ForgetWantedPreviews();
+        };
+        StartPage.ScrollChanged += (_, _) => QueueVisiblePreviews();
         RefreshRecent();
         _ = ShowInkvoltPrintMenuAsync();
         _ = ShowConvertMenuAsync();
@@ -727,6 +737,7 @@ public partial class MainWindow : Window
         OpenProgress.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         Mouse.OverrideCursor = busy ? Cursors.AppStarting : null;
         LayoutTabs();
+        if (!busy) QueueVisiblePreviews(); // none were drawn while a file opened
     }
 
     /// <remarks>
@@ -1786,7 +1797,8 @@ public partial class MainWindow : Window
         RecentList.ItemsSource = items;
         RecentHeader.Visibility = recent.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         NoRecent.Visibility = recent.Count > 0 ? Visibility.Collapsed : Visibility.Visible;
-        LoadRecentThumbnails(items);
+        ShowKeptPreviews(items);
+        QueueVisiblePreviews();
 
         RecentMenu.Items.Clear();
         for (var i = 0; i < recent.Count; i++)
@@ -1824,57 +1836,125 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Renders each recent file's first page in the background (cached while the file is unchanged). Each preview opens the file only
-    /// while it renders, one at a time, and never while a save is writing (see <see cref="PreviewGate"/>).
-    /// </summary>
-    private void LoadRecentThumbnails(List<RecentItem> items)
+    /// <summary>Shows the previews kept for <paramref name="items"/> at once (checked against their files when drawn); drops those of files no longer listed.</summary>
+    private static void ShowKeptPreviews(List<RecentItem> items)
     {
-        var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         lock (RecentThumbs)
         {
-            // Files no longer in the list don't keep a preview in memory.
             var listed = items.Select(i => i.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
             foreach (var gone in RecentThumbs.Keys.Where(k => !listed.Contains(k)).ToList()) RecentThumbs.Remove(gone);
-            // Shown at once; checked against the file below and redrawn if it changed since.
             foreach (var item in items)
                 if (RecentThumbs.TryGetValue(item.Path, out var cached)) item.Thumbnail = cached.Image;
         }
-        if (items.Count == 0) return;
-        _ = Task.Run(async () =>
+    }
+
+    // Recent files whose cards are on screen and whose previews aren't drawn yet, front first (under the list's lock).
+    private readonly List<RecentItem> _previewsWanted = [];
+    private bool _previewsDrawing; // under _previewsWanted
+    private bool _previewsQueued;
+
+    /// <summary>Looks for cards on screen once the start page has been laid out (it shows, scrolls or the list changes).</summary>
+    private void QueueVisiblePreviews()
+    {
+        if (_previewsQueued || _closed || !StartPage.IsVisible) return;
+        _previewsQueued = true;
+        Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () =>
         {
-            foreach (var item in items)
-            {
-                if (_closed) return;
-                await PreviewGate.WaitAsync();
-                try
-                {
-                    var info = new FileInfo(item.Path);
-                    if (!info.Exists) continue;
-                    var (size, written) = (info.Length, info.LastWriteTimeUtc);
-                    lock (RecentThumbs)
-                        if (RecentThumbs.TryGetValue(item.Path, out var cached) && cached.Size == size && cached.Written == written) continue;
-                    BitmapSource bmp;
-                    using (var engine = PdfEngine.OpenPreview(item.Path))
-                    {
-                        if (engine is null || engine.PageCount == 0) continue;
-                        var g = engine.GetPage(0);
-                        var scale = Math.Min(140 / g.Width, 170 / g.Height) * dpi;
-                        bmp = PageViewer.ToBitmap(engine.Render(0, scale));
-                    }
-                    lock (RecentThumbs) RecentThumbs[item.Path] = (size, written, bmp);
-                    _ = Dispatcher.BeginInvoke(() => item.Thumbnail = bmp);
-                }
-                catch (Exception ex)
-                {
-                    Log.Write($"Preview of {Path.GetFileName(item.Path)} failed: {ex.Message}");
-                }
-                finally
-                {
-                    PreviewGate.Release();
-                }
-            }
+            _previewsQueued = false;
+            WantVisiblePreviews();
         });
+    }
+
+    /// <summary>
+    /// Draws the first page of each recent file whose card is on screen, only while the start page shows and no file is
+    /// opening: a window opened with a file draws none. One file at a time, on one worker (its page check waits for the
+    /// check process running rather than start a second, <see cref="PdfEngine.OpenPreview"/>).
+    /// </summary>
+    private void WantVisiblePreviews()
+    {
+        if (_closed || _openBusy > 0 || !StartPage.IsVisible || RecentList.ItemsSource is not List<RecentItem> items) return;
+        var view = new Rect(0, 0, StartPage.ActualWidth, StartPage.ActualHeight);
+        var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        lock (_previewsWanted)
+        {
+            for (var i = 0; i < items.Count; i++)
+            {
+                var item = items[i];
+                if (item.PreviewAsked || RecentList.ItemContainerGenerator.ContainerFromIndex(i) is not FrameworkElement { IsVisible: true } card
+                    || !card.IsDescendantOf(StartPage)
+                    || !view.IntersectsWith(card.TransformToAncestor(StartPage).TransformBounds(new Rect(card.RenderSize)))) continue;
+                item.PreviewAsked = true;
+                _previewsWanted.Add(item);
+            }
+            if (_previewsDrawing || _previewsWanted.Count == 0) return;
+            _previewsDrawing = true;
+        }
+        _ = Task.Run(() => DrawPreviewsAsync(dpi));
+    }
+
+    /// <summary>DevScript's <c>recents</c>: the start page shown or not, recent files listed, previews asked for and shown.</summary>
+    internal string DevRecentPreviews() => RecentList.ItemsSource is List<RecentItem> items
+        ? $"recents: start page {(StartPage.IsVisible ? "shown" : "hidden")}, {items.Count} listed, {items.Count(i => i.PreviewAsked)} asked, {items.Count(i => i.Thumbnail is not null)} drawn"
+        : "recents: none";
+
+    /// <summary>The start page went away: previews not begun are asked again when it shows.</summary>
+    private void ForgetWantedPreviews()
+    {
+        lock (_previewsWanted)
+        {
+            foreach (var item in _previewsWanted) item.PreviewAsked = false;
+            _previewsWanted.Clear();
+        }
+    }
+
+    /// <summary>
+    /// Draws the wanted previews one after another (kept while the file keeps its size and last-write time). Each opens
+    /// its file only while it renders, and never while a save is writing (see <see cref="PreviewGate"/>). A cloud file whose
+    /// bytes aren't on this PC (OneDrive's online-only files) isn't opened: that would download it.
+    /// </summary>
+    private async Task DrawPreviewsAsync(double dpi)
+    {
+        while (true)
+        {
+            RecentItem item;
+            lock (_previewsWanted)
+            {
+                if (_closed || _previewsWanted.Count == 0)
+                {
+                    _previewsDrawing = false;
+                    return;
+                }
+                item = _previewsWanted[0];
+                _previewsWanted.RemoveAt(0);
+            }
+            await PreviewGate.WaitAsync();
+            try
+            {
+                var info = new FileInfo(item.Path);
+                if (!info.Exists || FolderIndexer.IsCloudOnly(info.Attributes)) continue;
+                var (size, written) = (info.Length, info.LastWriteTimeUtc);
+                lock (RecentThumbs)
+                    if (RecentThumbs.TryGetValue(item.Path, out var cached) && cached.Size == size && cached.Written == written) continue;
+                BitmapSource bmp;
+                using (var engine = PdfEngine.OpenPreview(item.Path))
+                {
+                    if (engine is null || engine.PageCount == 0) continue;
+                    var g = engine.GetPage(0);
+                    var scale = Math.Min(140 / g.Width, 170 / g.Height) * dpi;
+                    bmp = PageViewer.ToBitmap(engine.Render(0, scale));
+                }
+                lock (RecentThumbs) RecentThumbs[item.Path] = (size, written, bmp);
+                _ = Dispatcher.BeginInvoke(() => item.Thumbnail = bmp);
+            }
+            catch (Exception ex)
+            {
+                Log.Write($"Preview of {Path.GetFileName(item.Path)} failed: {ex.Message}");
+            }
+            finally
+            {
+                PreviewGate.Release();
+            }
+        }
     }
 
     private void OnRecentClick(object sender, RoutedEventArgs e)

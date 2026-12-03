@@ -37,7 +37,7 @@ namespace InkvoltPdf.App;
 /// presetsave name · presetload name · watch folder;preset · watchshot out.png · watchstate</c>. Inkvolt Pro: <c>prowindow [presets|watched|cli|tag|ro|pdfa2a|ltv|foldersearch|compare|suggest] ·
 /// pro key|remove · proenforce on|off · proshot out.png · prostate</c>. Split view: <c>split h|v|off · switchpane · splitstate</c>. AI assistant (no network): <c>aiconfig Ollama|LMStudio|url model [context] · aioff ·
 /// aifake answer text|error401|refused|missing|translate [ms]|tools name {json};name {json}|notools · askedit request · askeditstate · aipane on|off · aisummarize all|range · aiask question · aiexplain · aistate · aiconversation · aisave last|all [word|pdf|comment|audio [path]] · aiaudio all|range path.wav|.mp3 · aiaudiostate · translate Language [pages] · translatestate ·
-/// dialogfill check0=on … [expand]</c>. Store updates (no Store): <c>updatefake none|ready|mandatory|error · updatecheck [startup] · updatestate</c>. Compare: <c>compare old.pdf new.pdf ·
+/// dialogfill check0=on … [expand]</c>. Store updates (no Store): <c>updatefake none|ready|mandatory|error · updatecheck [startup] · updatestate</c>. Start page: <c>recents</c> (recent files listed, previews asked and drawn). Compare: <c>compare old.pdf new.pdf ·
 /// compareshot out.png · comparemode text|visual · comparenext [n] · compareselect i · comparezoom percent|fit · comparegroup wording|moved|formatting|visual on|off · comparelist n · comparetext old|new page · comparestate · comparereport</c>.
 /// Search Folders: <c>foldersearch · indexadd folder · indexwait [s] · indexstate · indexsearch text · indexoption case|whole|accents on|off · indexopen i · indexpause on|off · indexremove · indexlatency ms · foldersearchshot out.png</c>.
 /// Ask Across Folders (aifake answers): <c>folderask question · folderaskfiles a.pdf|b.pdf (ask in these PDFs; "folders" asks in the indexed folders again) · folderaskstate · folderaskopen i</c> (click the last answer's link i: logs the tab's file and page).
@@ -1540,6 +1540,7 @@ internal static class DevScript
             case "updatefake": window.DevFakeStoreUpdates(new DevStoreUpdates(arg)); break;
             case "updatecheck": await window.DevCheckForUpdatesAsync(user: arg != "startup"); log.Add(window.DevUpdateState()); break;
             case "updatestate": log.Add(window.DevUpdateState()); break;
+            case "recents": log.Add(window.DevRecentPreviews()); break;
             case "aipane" when arg == "off": tab!.CloseAiPane(); break;
             case "aipane": tab!.ShowAiPane(); await Task.Delay(300); break;
             case "aisummarize":
