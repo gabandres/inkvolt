@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// A clean exit: scanned pages not saved go (the app asks first while some wait, below).
     func applicationWillTerminate(_ notification: Notification) {
         MainActor.assumeIsolated {
+            AppModel.shared.store.flush() // the last changes, written off the main thread, on disk before the process ends
             AppModel.shared.scanStore?.close()
             AppModel.shared.closeScannerSessions() // ImageCaptureCore sessions left open hold a network scanner for minutes
         }

@@ -155,6 +155,7 @@ struct FirmwareTests {
         #expect(store.keepsFirmwareNotify("A"))
         store.setNoFirmwareNotify("a")
         store.setNoFirmwareNotify("A")
+        #expect(store.flush(10))
 
         let again = StateStore(file: file)
         #expect(!again.keepsFirmwareNotify("A"))

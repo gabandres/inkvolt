@@ -70,6 +70,7 @@ struct PrinterPaneTests {
         #expect(store.setPinIfAbsent(Self.uuid, port: 443, "AA") == "AA")
         #expect(store.setPinIfAbsent(Self.uuid, port: 443, "BB") == "AA") // never overwritten
         #expect(store.pins(Self.uuid).setIfAbsent(631, "CC") == "CC")
+        #expect(store.flush(10))
 
         let again = StateStore(file: file)
         #expect(again.current.printers == [KnownPrinter(uuid: Self.uuid.uppercased(), name: "Laser", model: "M234dw", host: "192.0.2.23")])
@@ -80,6 +81,7 @@ struct PrinterPaneTests {
         #expect(again.pin(Self.uuid, port: 631) == nil)
 
         again.remove(Self.uuid)
+        #expect(again.flush(10))
         #expect(StateStore(file: file).current.printers.isEmpty)
         #expect(again.isForgotten(Self.uuid.uppercased()))
     }

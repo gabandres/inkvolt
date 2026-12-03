@@ -107,6 +107,7 @@ struct FirmwareWatchTests {
         #expect(later.watch("B") == FirmwareChange("A", "B", day)) // still shown, kept once
         later.dismiss()
         #expect(later.watch("B") == nil)
+        #expect(store.flush(10))
 
         let again = StateStore(file: file)
         #expect(again.firmware("old-id") == FirmwareRecord("B", day, previous: "A", dismissed: true))
@@ -117,6 +118,7 @@ struct FirmwareWatchTests {
         #expect(again.firmware(Self.printer)?.version == "B")
         again.remove(Self.printer.uppercased())
         #expect(again.firmware(Self.printer) == nil)
+        #expect(again.flush(10))
         #expect(StateStore(file: file).current.firmware.isEmpty)
     }
 
