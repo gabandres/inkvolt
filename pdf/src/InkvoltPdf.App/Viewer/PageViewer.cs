@@ -45,7 +45,9 @@ public sealed partial class PageViewer : ScrollViewer
     private const double Pad = 12;
     private const double PtToDip = 96.0 / 72.0;
     private const long MinFullPixels = 4_000_000;   // per-page base render cap at least; sharper detail comes from tiles
-    private const long MinCachePixels = 24_000_000; // all cached page bitmaps together at least (~72 MB as BGR)
+    private const long MinCachePixels = 2 * MinFullPixels; // all cached page bitmaps together at least (32 MB in 32 bits)
+    private const int KeptPages = 2;  // pictures kept this many pages either side of the visible ones (neighbours ±1 are drawn)
+    private const int TextKept = 12;  // text layers and links kept (and still asked for) this far either side
     private const double MinZoom = 0.05, MaxZoom = 64;
     private static readonly double[] ZoomSteps =
         [0.05, 0.0833, 0.125, 0.25, 0.3333, 0.5, 0.6667, 0.75, 1, 1.25, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64];
@@ -935,8 +937,9 @@ public sealed partial class PageViewer : ScrollViewer
     }
 
     /// <summary>
-    /// Base render cap per page: twice the screen's pixels (so a page filling the screen is sharp at once, even on a
-    /// high-DPI display), at least 4 MP. Sharper detail at higher zoom comes from tiles of the visible part.
+    /// Base render cap per page: the screen's pixels (a page filling the screen is sharp at once, even on a high-DPI
+    /// display; was twice, which held two screens' worth a page), at least 4 MP. Sharper detail at higher zoom comes from
+    /// tiles of the visible part.
     /// </summary>
     private long MaxFullPixels
     {
@@ -944,7 +947,7 @@ public sealed partial class PageViewer : ScrollViewer
         {
             var dpi = DpiScale;
             var screen = Math.Max(SystemParameters.PrimaryScreenWidth * SystemParameters.PrimaryScreenHeight, ViewW * ViewH) * dpi * dpi;
-            return Math.Max(MinFullPixels, (long)(2 * screen));
+            return Math.Max(MinFullPixels, (long)screen);
         }
     }
 
@@ -978,7 +981,7 @@ public sealed partial class PageViewer : ScrollViewer
         var center = vp.Top + vp.Height / 2;
         var maxFull = MaxFullPixels;
         var view = new ViewScale(scale, maxFull);
-        var cacheBudget = Math.Max(MinCachePixels, 3 * maxFull); // the visible pages and their neighbours at the cap
+        var cacheBudget = Math.Max(MinCachePixels, 2 * maxFull); // past the pages asked for, which are always kept
 
         foreach (var page in wanted)
         {
@@ -1064,13 +1067,14 @@ public sealed partial class PageViewer : ScrollViewer
             if (!_texts.ContainsKey(page)) RequestText(page, isVisible ? 1 + dist : 20 + dist);
         }
 
-        // Drop bitmaps far from the viewport, then the farthest ones until the cache fits its pixel budget.
-        var keepFrom = visible[0] - 4;
-        var keepTo = visible[^1] + 4;
+        // Drop bitmaps more than KeptPages from the visible ones, then the farthest ones until the cache fits its pixel
+        // budget; never those just asked for (the visible pages and their neighbours), which would only be drawn again.
+        var keepFrom = visible[0] - KeptPages;
+        var keepTo = visible[^1] + KeptPages;
         foreach (var p in _full.Keys.Where(p => p < keepFrom || p > keepTo).ToList()) _full.Remove(p);
         foreach (var p in _stale.Keys.Where(p => p < keepFrom || p > keepTo).ToList()) _stale.Remove(p);
         var total = _full.Values.Sum(b => (long)b.Image.PixelWidth * b.Image.PixelHeight);
-        foreach (var p in _full.Keys.Where(p => !visible.Contains(p)).OrderByDescending(p => Math.Abs((_rects[p].Top + _rects[p].Bottom) / 2 - center)).ToList())
+        foreach (var p in _full.Keys.Where(p => !wanted.Contains(p)).OrderByDescending(p => Math.Abs((_rects[p].Top + _rects[p].Bottom) / 2 - center)).ToList())
         {
             if (total <= cacheBudget) break;
             total -= (long)_full[p].Image.PixelWidth * _full[p].Image.PixelHeight;
@@ -1079,13 +1083,13 @@ public sealed partial class PageViewer : ScrollViewer
         foreach (var p in _detail.Keys.Where(p => !visible.Contains(p)).ToList()) _detail.Remove(p);
         foreach (var p in _pendingTiles.Keys.Where(p => !visible.Contains(p)).ToList()) _pendingTiles.Remove(p);
         // Text layers are small but add up over a long scroll; the engine keeps its own LRU for re-use.
-        foreach (var p in _texts.Keys.Where(p => p < keepFrom - 8 || p > keepTo + 8).ToList()) _texts.Remove(p);
+        foreach (var p in _texts.Keys.Where(p => p < visible[0] - TextKept || p > visible[^1] + TextKept).ToList()) _texts.Remove(p);
         // Cancel (even mid-render) pages that scrolled out of reach and tiles of pages no longer in view.
         _scheduler.Clear(key => int.TryParse(key.AsSpan(1), out var p) && key[0] switch
         {
             'p' or 'q' => !wanted.Contains(p),
             'd' => !visible.Contains(p),
-            'x' or 'l' => p < keepFrom - 8 || p > keepTo + 8,
+            'x' or 'l' => p < visible[0] - TextKept || p > visible[^1] + TextKept,
             _ => false,
         });
     }
