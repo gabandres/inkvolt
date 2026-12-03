@@ -87,10 +87,14 @@ public sealed partial class PageViewer
     {
         _widgetsByPage = widgets.GroupBy(w => w.PageIndex).ToDictionary(g => g.Key, g => g.ToList());
         _fillOrder = [.. widgets.Where(IsFillable)];
-        // Keep only optimistic values the document doesn't reflect yet.
+        // Keep only optimistic values the document doesn't reflect yet. One it does stays drawn over its widgets until their
+        // pages' new pictures (which show it) land.
         foreach (var name in _pendingValues.Keys.ToList())
             if (widgets.FirstOrDefault(w => w.FieldName == name) is { } w && w.Value == _pendingValues[name])
+            {
+                _drawnUntilPictured.Taken(name, _pendingValues[name], widgets.Where(x => x.FieldName == name).Select(x => x.PageIndex), HasFreshPicture);
                 _pendingValues.Remove(name);
+            }
         // The open editor compares what it holds with the document as it is now, not as it was when it opened: a value cleared
         // back to the field's old one, after the first was written, is a change.
         if (_editorWidget is { } open && widgets.FirstOrDefault(w => w.Key == open.Key) is { } current) _editorWidget = current;
@@ -127,7 +131,23 @@ public sealed partial class PageViewer
     public void ClearPendingValues()
     {
         _pendingValues.Clear();
+        _drawnUntilPictured.Clear();
         _surface.InvalidateVisual();
+    }
+
+    /// <summary>
+    /// Values the document now holds, still drawn over their widgets (<see cref="PaintPendingText"/>, check boxes) because
+    /// their pages' pictures were made before them; each goes once its pages' new pictures land.
+    /// </summary>
+    private readonly FieldValuesShown _drawnUntilPictured = new();
+
+    /// <summary>A page whose picture was made from the engine shown now (not an old one shown until the new one lands).</summary>
+    private bool HasFreshPicture(int page) => _full.ContainsKey(page) && !_stale.ContainsKey(page);
+
+    /// <summary>A page's new picture landed: values drawn over its widgets until then, all of whose pages have theirs now, go.</summary>
+    private void PictureLanded(int page)
+    {
+        if (!_drawnUntilPictured.IsEmpty) _drawnUntilPictured.Pictured(page, HasFreshPicture);
     }
 
     /// <summary>
@@ -137,7 +157,11 @@ public sealed partial class PageViewer
     public void RevertPendingValues(IReadOnlyDictionary<string, string> rejected)
     {
         foreach (var (name, value) in rejected)
-            if (_pendingValues.TryGetValue(name, out var pending) && pending == value) _pendingValues.Remove(name);
+            if (_pendingValues.TryGetValue(name, out var pending) && pending == value)
+            {
+                _pendingValues.Remove(name);
+                _drawnUntilPictured.Forget(name);
+            }
         _surface.InvalidateVisual();
     }
 
@@ -247,11 +271,14 @@ public sealed partial class PageViewer
             {
                 if (!IsFillable(w)) continue;
                 var r = ToSurfaceRect(page, w.Rect);
+                var pending = _pendingValues.TryGetValue(w.FieldName, out var p) ? p : _drawnUntilPictured.Value(w.FieldName);
+                // Optimistic text and choice values: the value committed shows at once, until the page's new picture does.
+                if (w.Kind is FormFieldKind.Text or FormFieldKind.Choice && pending is not null && !ReferenceEquals(w, _editorWidget)) PaintPendingText(dc, w, r, pending);
                 if (_highlightFields && !EffectiveInvert && !w.Signed) dc.DrawRectangle(pal.Field, pal.FieldPen, r);
                 if (ReferenceEquals(w, _pressedWidget)) dc.DrawRectangle(PressedBrush, null, r);
 
                 // Optimistic check boxes / radios: show the new state until the re-rendered page arrives.
-                if (w.Kind is FormFieldKind.CheckBox or FormFieldKind.Radio && _pendingValues.TryGetValue(w.FieldName, out var pending))
+                if (w.Kind is FormFieldKind.CheckBox or FormFieldKind.Radio && pending is not null)
                 {
                     var inner = r;
                     inner.Inflate(-Math.Min(r.Width, r.Height) * 0.12, -Math.Min(r.Width, r.Height) * 0.12);
@@ -273,6 +300,41 @@ public sealed partial class PageViewer
         if (_stampsByPage.TryGetValue(page, out var stamps) && _tool is ViewerTool.AddText or ViewerTool.AddCheck or ViewerTool.AddCross)
             foreach (var s in stamps)
                 dc.DrawRectangle(null, pal.StampPen, ToSurfaceRect(page, s.Rect.Inflate(1)));
+    }
+
+    private static readonly Typeface PendingFace = new("Arial");
+
+    /// <summary>
+    /// A value just committed to a text or choice field, drawn over its widget as the field editor showed it (Arial, the
+    /// editor's size), so it is on screen at once rather than after the edit is written and the page drawn again; the
+    /// page's own picture (the field's appearance: its font, its format) replaces it when it lands. Not on a turned page
+    /// or view: the old picture shows until the new one.
+    /// </summary>
+    private void PaintPendingText(DrawingContext dc, FormWidget w, Rect r, string value)
+    {
+        if (RotationOf(w.PageIndex) != 0 || _viewRotation != 0 || w.Rect.Height <= 0) return;
+        var inner = r;
+        inner.Inflate(-1, -1);
+        if (inner.Width <= 2 || inner.Height <= 2) return;
+        var k = r.Height / w.Rect.Height; // surface units a point
+        var shown = w.Password ? new string('•', Math.Min(value.Length, 200))
+            : w.Kind == FormFieldKind.Choice ? string.Join('\n', value.Split('\n').Select(v => w.Options.ToList().IndexOf(v) is var i and >= 0 && i < LabelsOf(w).Count ? LabelsOf(w)[i] : v))
+            : value;
+        if (shown.Length > 2000) shown = shown[..2000]; // what fits a field: a longer value is drawn by its page
+        var invert = EffectiveInvert; // dark pages: the page's paper is black, its ink white
+        dc.DrawRectangle(invert ? Brushes.Black : WhiteBrush, null, inner);
+        var sizePt = w.Multiline ? Math.Min(11, w.Rect.Height * 0.7) : Math.Clamp(w.Rect.Height * 0.62, 6, 14);
+        var text = new FormattedText(shown, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, PendingFace, sizePt * k,
+            invert ? Brushes.White : Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip)
+        {
+            MaxTextWidth = Math.Max(1, inner.Width - 4 * k),
+            MaxTextHeight = Math.Max(1, inner.Height),
+        };
+        if (!w.Multiline) text.MaxLineCount = 1;
+        var y = w.Multiline ? inner.Top + k : inner.Top + (inner.Height - text.Height) / 2;
+        dc.PushClip(new RectangleGeometry(inner));
+        dc.DrawText(text, new Point(inner.Left + 2 * k, y));
+        dc.Pop();
     }
 
     /// <summary>

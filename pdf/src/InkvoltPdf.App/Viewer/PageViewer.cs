@@ -333,6 +333,7 @@ public sealed partial class PageViewer : ScrollViewer
             CloseEditor();
             ClearFormState();
             ResetReview();
+            _drawnUntilPictured.Clear(); // the fields may be elsewhere now
         }
         if (_engine is not null) _engine.PageSizeChanged -= OnPageSizeChanged;
         _engine = engine;
@@ -1007,6 +1008,7 @@ public sealed partial class PageViewer : ScrollViewer
                     if (gen != _generation || result is not BitmapSource bmp) return;
                     _full[p] = new PageBitmap(bmp, s, whole, ox, oy, rotation);
                     _stale.Remove(p);
+                    PictureLanded(p); // values drawn over its fields until now go
                     _surface.InvalidateVisual();
                 }, ex =>
                 {
