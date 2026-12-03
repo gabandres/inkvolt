@@ -67,7 +67,7 @@ namespace InkvoltPdf.App;
 /// window's controls without an accessible name or under 24 × 24, logged). Results and errors go to <c>steps.txt.log</c> (rewritten after every step). Debug builds
 /// only, or any build with INKVOLTPDF_DEVSCRIPT=1.
 /// </summary>
-internal static class DevScript
+internal static partial class DevScript
 {
     public static long Started { get; } = Environment.TickCount64;
 
@@ -1796,7 +1796,7 @@ internal static class DevScript
                 break;
             }
             case "exit": break;
-            default: log.Add($"unknown step: {line}"); break;
+            default: if (!await LatencyStep(window, cmd.ToLowerInvariant(), arg, log)) log.Add($"unknown step: {line}"); break;
         }
     }
 
