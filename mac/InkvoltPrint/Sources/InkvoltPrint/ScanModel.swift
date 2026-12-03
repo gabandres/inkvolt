@@ -19,6 +19,12 @@ enum ScanFormat: String, CaseIterable, Identifiable {
     }
 }
 
+/// One scanned page's thumbnail in the review, observed by that page's tile alone (`ScanModel.thumbnail`).
+@MainActor @Observable
+final class PageThumbnail {
+    var image: NSImage?
+}
+
 /// One printer's Scan tab (the Windows app's `ScanViewModel`, eSCL part): the settings its scanner offers, scanning page by
 /// page, the review (turn, crop, straighten, skip blank pages, reorder, delete), and saving where the user picks. The pages
 /// are kept in the recovery folder as they change, so a crash doesn't lose them.
@@ -95,7 +101,20 @@ final class ScanModel {
     }
 
     private(set) var pages = ScanPages()
-    private(set) var thumbnails: [String: NSImage] = [:]
+    /// The pages' thumbnails, each observed by its own tile: one landing redraws that tile, not every tile in the review (a
+    /// feeder's pages each redrew all of them, twice).
+    @ObservationIgnored private var thumbs: [String: PageThumbnail] = [:]
+
+    /// The thumbnails made so far, by page (`--report`).
+    var thumbnails: [String: NSImage] { thumbs.compactMapValues(\.image) }
+
+    /// A page's thumbnail, empty until it's made.
+    func thumbnail(_ id: String) -> PageThumbnail {
+        if let made = thumbs[id] { return made }
+        let made = PageThumbnail()
+        thumbs[id] = made
+        return made
+    }
     private(set) var isScanning = false
     private(set) var isSaving = false
     /// What scanning or saving is doing, or what it did.
@@ -947,7 +966,7 @@ final class ScanModel {
         savedParts.clear()
         pages.delete(id)
         images[id] = nil
-        thumbnails[id] = nil
+        thumbs[id] = nil
         paperEdges[id] = nil
         keep()
         status = pages.summary
@@ -975,7 +994,7 @@ final class ScanModel {
         pages = ScanPages()
         images = [:]
         origins = [:]
-        thumbnails = [:]
+        thumbs = [:]
         paperEdges = [:]
         if !undoSteps.isEmpty {
             undoSteps = []
@@ -1010,7 +1029,7 @@ final class ScanModel {
         Task {
             let image: CGImage? = await offPool { try? ScanImaging.render(jpeg, edits, maxPixels: 520, dpi: dpi) }
             guard let image, pages.page(id)?.edits == edits else { return } // a later edit's thumbnail wins
-            thumbnails[id] = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+            thumbnail(id).image = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         }
     }
 
@@ -1592,7 +1611,7 @@ extension ScanModel {
         refreshThumbnail(id)
         recordUndo(String(localized: "Join pages \(n1) and \(n2)")) { model in
             model.pages.unjoin(id, halves: done.halves, at: done.at)
-            model.thumbnails[id] = nil
+            model.thumbs[id]?.image = nil
             return done.halves.map(\.id)
         }
         status = String(localized: "Pages \(n1) and \(n2) joined into one.")
