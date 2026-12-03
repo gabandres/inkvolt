@@ -577,7 +577,11 @@ public partial class DocumentTab
         var askOrder = Ask(Wants(DocumentViews.Layers), DocumentReaders.LayerOrder);
         var askXfa = Ask(first, DocumentReaders.Xfa);
         var askPrefs = Ask(first, DocumentReaders.ViewerPrefs);
-        var askTitle = Ask(wantTitle && Wants(DocumentViews.Metadata), DocumentReaders.Title);
+        // The title only for a document that shows it (DisplayDocTitle): a first read learns that from the opening settings
+        // and asks for the title then (over the same read of the document while DocumentReads lingers). Asked for on every
+        // first read, it had PDFsharp read any file whose info names a title, and a big file opened in place whole into
+        // memory, kept with the session (scan.pdf: 449 MB read, 870 MB of managed heap 5 s after opening).
+        var askTitle = first ? null : Ask(wantTitle && Wants(DocumentViews.Metadata), DocumentReaders.Title);
         var askSuspects = Ask(first, DocumentReaders.SuspectWords);
 
         var labels = askLabels is null ? previous!.Labels : Take(askLabels, "page labels", null);
@@ -603,7 +607,8 @@ public partial class DocumentTab
         }
         (bool, bool)? xfa = askXfa is null ? null : Take<(bool, bool)?>(Nullable(askXfa), "XFA", null);
         var prefs = askPrefs is null ? null : Take<ViewerPrefs?>(askPrefs!, "opening settings", null);
-        var title = !wantTitle ? null : askTitle is null ? previous!.Title : Take(askTitle, "title", null);
+        if (first && prefs is { DisplayDocTitle: true }) askTitle = Ask(true, DocumentReaders.Title);
+        var title = !wantTitle ? null : askTitle is not null ? Take(askTitle, "title", null) : first ? null : previous!.Title;
         // A file recognized by Batch or a scan (or Recognize Text, then saved) with suspect words left: they can be reviewed.
         var suspects = askSuspects is not null && Take(askSuspects, "suspect words", false);
         return new ReviewInfo(labels, marks.Comments, marks.Attachments, layers, order, sigs, xfa, prefs, title, marks.SignatureStamps, marks.Links, suspects);
