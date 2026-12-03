@@ -307,7 +307,7 @@ public partial class DocumentTab
     private async Task<bool> AddFields(string label, IReadOnlyList<DesignField> fields, string? select)
     {
         _designSelectAfter = select;
-        var ok = await RunEdit(label, (d, pw) => FormDesign.Add(d, pw, fields), change: DocumentChange.FormFields(fields.Select(x => x.PageIndex)));
+        var ok = await TryEdit(EditRequest.Saying(label, (d, pw) => FormDesign.AddEdit(d, pw, fields))) is EditOutcome.Done or EditOutcome.NoChange;
         if (!ok) _designSelectAfter = null;
         return ok;
     }
@@ -396,7 +396,7 @@ public partial class DocumentTab
         var fields = FormDesignRules.AcceptedFields(picked, Viewer.DesignFields);
         var index = Viewer.SelectedSuggestionIndex;
         var label = fields.Count == 1 ? Loc.Format(Strings.FormDesign_UndoAdd, DesignField.KindName(fields[0].Kind).ToLowerInvariant()) : Loc.Format(Strings.FormDesign_UndoAddMany, fields.Count);
-        if (!await RunEdit(label, (d, pw) => FormDesign.Add(d, pw, fields), change: DocumentChange.FormFields(fields.Select(x => x.PageIndex)))) return;
+        if (await TryEdit(EditRequest.Saying(label, (d, pw) => FormDesign.AddEdit(d, pw, fields))) is not (EditOutcome.Done or EditOutcome.NoChange)) return;
         var rest = Viewer.Suggestions.Where(x => !picked.Contains(x)).ToList();
         Viewer.SetSuggestions(rest);
         // Reviewing one by one: go on with the next suggestion; the last one accepted, its new field.

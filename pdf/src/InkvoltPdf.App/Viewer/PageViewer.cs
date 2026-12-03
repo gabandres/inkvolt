@@ -433,6 +433,15 @@ public sealed partial class PageViewer : ScrollViewer
         PageSizesChanged?.Invoke(this, EventArgs.Empty);
     });
 
+    /// <summary>
+    /// The view is closed (a split pane) while its engine lives on with the tab: it stops listening to the engine, which
+    /// otherwise holds it, its pictures and its handlers until the engine is retired.
+    /// </summary>
+    public void Detach()
+    {
+        if (_engine is not null) _engine.PageSizeChanged -= OnPageSizeChanged;
+    }
+
     /// <summary>Drops a per-page cache's entries for the pages <paramref name="refresh"/> touches.</summary>
     private static void Forget<T>(Dictionary<int, T> cache, Refresh refresh)
     {

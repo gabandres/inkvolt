@@ -156,17 +156,21 @@ public static partial class Annotations
 
     /// <summary>Moves / reshapes a drawing annotation (page space) and rebuilds its appearance. The id stays the same.</summary>
     public static byte[] UpdateGeometry(byte[] data, string? password, string id, AnnotGeometry geometry) =>
+        UpdateGeometryEdit(data, password, id, geometry).Data;
+
+    /// <summary><see cref="UpdateGeometry"/>, saying the pages it changed: every page that lists the drawing.</summary>
+    public static Edited UpdateGeometryEdit(byte[] data, string? password, string id, AnnotGeometry geometry) =>
         Redraw(data, password, id, (g, s) => (geometry, s));
 
     /// <summary>Moves and resizes a drawing annotation so that its <see cref="AnnotGeometry.Bounds"/> become <paramref name="bounds"/>.</summary>
     public static byte[] SetBounds(byte[] data, string? password, string id, RectD bounds) =>
-        Redraw(data, password, id, (g, s) => (g.MapTo(bounds), s));
+        Redraw(data, password, id, (g, s) => (g.MapTo(bounds), s)).Data;
 
     /// <summary>Restyles a drawing annotation (color, width, fill, dash, opacity, endings, font size...) and rebuilds its appearance.</summary>
     public static byte[] UpdateStyle(byte[] data, string? password, string id, AnnotStyle style) =>
-        Redraw(data, password, id, (g, s) => (g, style));
+        Redraw(data, password, id, (g, s) => (g, style)).Data;
 
-    private static byte[] Redraw(byte[] data, string? password, string id, Func<AnnotGeometry, AnnotStyle, (AnnotGeometry, AnnotStyle)> change)
+    private static Edited Redraw(byte[] data, string? password, string id, Func<AnnotGeometry, AnnotStyle, (AnnotGeometry, AnnotStyle)> change)
     {
         using var doc = OpenForEdit(data, password);
         var (p, annot) = Find(doc, id) ?? throw new InvalidOperationException(PdfStrings.Annot_Gone);
@@ -177,7 +181,8 @@ public static partial class Annotations
         var (g, s) = change(current.Geometry, current.Style);
         Validate(subtype, g, s);
         Apply(doc, page, annot, subtype, g, s);
-        return PdfObj.Save(doc);
+        var changed = DocumentChange.Annotations(ListedOn(doc, annot, p));
+        return new Edited(PdfObj.Save(doc), changed);
     }
 
     private static byte[] AddDrawing(byte[] data, string? password, int pageIndex, string subtype, AnnotGeometry g, AnnotStyle s,

@@ -176,8 +176,8 @@ public class DocumentChangeTests
         var ink = Check("draw", note, d => new Edited(Annotations.AddInk(d, null, 1, [[new(100, 300), new(150, 350)]], AnnotStyle.Pen(new AnnotColor(0, 0, 1), 3), "Ana"), DocumentChange.Annotation(1)));
         var inkId = IdOf(ink, a => a.PageIndex == 1 && a.Subtype.TrimStart('/') == "Ink");
         Check("move a drawing", ink, d => new Edited(Annotations.SetBounds(d, null, inkId, new RectD(300, 400, 60, 60)), DocumentChange.Annotation(1)));
-        Check("move a note", ink, d => new Edited(Annotations.MoveTo(d, null, IdOf(d, a => a.PageIndex == 2 && a.Contents == "Look"), 50, 50), DocumentChange.Annotation(2)));
-        Check("delete a drawing", ink, d => new Edited(Annotations.Delete(d, null, inkId), DocumentChange.Annotation(1)));
+        Check("move a note", ink, d => Annotations.MoveToEdit(d, null, IdOf(d, a => a.PageIndex == 2 && a.Contents == "Look"), 50, 50));
+        Check("delete a drawing", ink, d => Annotations.DeleteEdit(d, null, inkId));
         Check("add a text box", ink, d => new Edited(Annotations.AddFreeText(d, null, 0, new RectD(300, 300, 120, 40), "Box", AnnotStyle.Pen(new AnnotColor(1, 0, 0), 1), "Ana"), DocumentChange.Annotation(0)));
         Check("highlight", ink, d => new Edited(Annotations.AddTextMarkup(d, null, 0, TextMarkupKind.Highlight, [new RectD(72, 72, 100, 20)], new AnnotColor(1, 1, 0), null, "Ana"),
             DocumentChange.Annotations([0])));
@@ -207,13 +207,61 @@ public class DocumentChangeTests
     public void PrepareFormsEditsAreDeclaredOnTheirPages()
     {
         var data = Rich();
-        var added = Check("add a field", data, d => new Edited(
-            FormDesign.Add(d, null, [FormDesign.NewField(DesignFieldKind.Text, 3, new RectD(72, 200, 200, 20), [], "added")]), DocumentChange.FormFields([3])));
+        var added = Check("add a field", data, d =>
+            FormDesign.AddEdit(d, null, [FormDesign.NewField(DesignFieldKind.Text, 3, new RectD(72, 200, 200, 20), [], "added")]));
         var fields = FormDesign.Read(added, null);
         var onFirst = fields.Where(f => f.PageIndex == 0).Select(f => f.Id).Reverse().ToList();
         if (onFirst.Count > 1) Check("tab order", added, d => new Edited(FormDesign.SetTabOrder(d, null, 0, onFirst), DocumentChange.FormFields([0])));
         var gone = fields.First(f => f.Name == "added").Id;
         Check("delete a field", added, d => new Edited(FormDesign.Delete(d, null, [gone]), DocumentChange.FormFields(null)));
+    }
+
+    /// <summary>The annotation with id <paramref name="id"/> also listed in page <paramref name="page"/>'s /Annots (a file that lists one on several pages).</summary>
+    private static byte[] ListAlsoOn(byte[] data, string id, int page)
+    {
+        using var doc = PdfObj.Open(data, null, PdfDocumentOpenMode.Modify);
+        var (_, annot) = Annotations.Find(doc, id)!.Value;
+        PdfObj.Annots(doc, doc.Pages[page]).Elements.Add(annot.Reference!);
+        return PdfObj.Save(doc);
+    }
+
+    /// <summary>Makes the annotation <paramref name="replyId"/> a reply (/IRT) to <paramref name="parentId"/>, wherever each is.</summary>
+    private static byte[] ReplyTo(byte[] data, string replyId, string parentId)
+    {
+        using var doc = PdfObj.Open(data, null, PdfDocumentOpenMode.Modify);
+        var (_, parent) = Annotations.Find(doc, parentId)!.Value;
+        var (_, reply) = Annotations.Find(doc, replyId)!.Value;
+        reply.Elements["/IRT"] = parent.Reference!;
+        return PdfObj.Save(doc);
+    }
+
+    [Fact]
+    public void EditsByIdDeclareEveryPageTheirAnnotationsAreOn()
+    {
+        var data = Rich();
+        data = Annotations.AddInk(data, null, 1, [[new(100, 300), new(150, 350)]], AnnotStyle.Pen(new AnnotColor(0, 0, 1), 3), "Ana", "ink");
+        data = Annotations.AddNote(data, null, 0, 300, 300, "On another page", "Bea", id: "far");
+        // A reply drawn on another page than what it answers: deleting the drawing takes it along.
+        var replied = ReplyTo(data, "far", "ink");
+        Check("delete a drawing whose reply is on another page", replied, d => Annotations.DeleteEdit(d, null, "ink"));
+        // A note listed on two pages moves on both; a drawing listed on two is drawn again on both.
+        var twice = ListAlsoOn(Annotations.AddNote(data, null, 2, 300, 300, "Twice", "Ana", id: "twice"), "twice", 4);
+        Check("move a note listed on two pages", twice, d => Annotations.MoveToEdit(d, null, "twice", 50, 50));
+        var inkTwice = ListAlsoOn(data, "ink", 3);
+        Check("reshape a drawing listed on two pages", inkTwice, d => Annotations.UpdateGeometryEdit(d, null, "ink", new AnnotGeometry { Paths = [[new(200, 200), new(260, 280)]] }));
+        Check("delete a drawing listed on two pages", inkTwice, d => Annotations.DeleteEdit(d, null, "ink"));
+    }
+
+    [Fact]
+    public void AddingAFieldDeclaresThePagesItChanges()
+    {
+        var chosen = FormEditor.Fill(Rich(), null, new Dictionary<string, string> { ["color"] = "Blue" }).Data;
+        // A button joining a group on other pages: the group's value is the new button's default, every button shows it.
+        var radio = FormDesign.NewField(DesignFieldKind.Radio, 3, new RectD(72, 300, 18, 18), [], "color") with { ExportValue = "Green" };
+        Check("add a radio button to a group", chosen, d => FormDesign.AddEdit(d, null, [radio]));
+        Check("add a text field", chosen, d => FormDesign.AddEdit(d, null, [FormDesign.NewField(DesignFieldKind.Text, 4, new RectD(72, 200, 200, 20), [], "more")]));
+        // A form without /DR fonts gets them: widgets drawn from the form's state (no appearance of their own) may draw anew.
+        Check("add a field to a form of bare widgets", OrphanWidgets(), d => FormDesign.AddEdit(d, null, [FormDesign.NewField(DesignFieldKind.CheckBox, 0, new RectD(72, 300, 14, 14), [], "agree")]));
     }
 
     [Fact]

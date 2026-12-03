@@ -16,7 +16,7 @@ namespace InkvoltPdf.App;
 public sealed class ThumbItem(int index, double width, double height, Action<ThumbItem> request) : INotifyPropertyChanged
 {
     private BitmapSource? _image;
-    private bool _requested;
+    private readonly ThumbPicture _picture = new();
 
     public int Index { get; } = index;
     public string Label { get; private set; } = (index + 1).ToString();
@@ -39,46 +39,55 @@ public sealed class ThumbItem(int index, double width, double height, Action<Thu
     {
         get
         {
-            if (!_requested)
-            {
-                _requested = true;
-                request(this);
-            }
+            if (_picture.Shown()) request(this);
             return _image;
         }
-        set
-        {
-            _image = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Image)));
-        }
+    }
+
+    /// <summary>The picture asked for landed.</summary>
+    public void Show(BitmapSource image)
+    {
+        _image = image;
+        _picture.Landed();
+        RaiseImage();
     }
 
     /// <summary>Drops the bitmap; it renders again if a visible list item asks for it.</summary>
     public void Release()
     {
-        _requested = false;
-        Image = null;
+        _picture.Released();
+        _image = null;
+        RaiseImage();
     }
 
-    /// <summary>The render failed: ask again the next time a list item binds to it (no immediate retry loop).</summary>
-    public void MarkFailed() => _requested = false;
+    /// <summary>
+    /// The render failed or was interrupted: an old picture shown after a change is asked again once at once, any other
+    /// the next time a list item binds to it (no retry loop).
+    /// </summary>
+    public void MarkFailed()
+    {
+        if (_picture.Failed()) RaiseImage();
+    }
 
     /// <summary>
     /// The document changed: a page <paramref name="drawnAnew"/> asks for its picture again and shows the old one until the
-    /// new one lands; one without a picture (never shown, or its render cancelled) asks again when a list item binds to it.
+    /// new one lands, asking again at every change until it does (the next change drops the job asked for); one without a
+    /// picture (never shown, or its render cancelled) asks again when a list item binds to it.
     /// </summary>
     public void Refresh(bool drawnAnew)
     {
-        if (_image is null)
+        switch (_picture.Changed(drawnAnew))
         {
-            _requested = false;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Image))); // a list item showing it asks again
-            return;
+            case ThumbStep.Ask:
+                request(this);
+                break;
+            case ThumbStep.Notify:
+                RaiseImage(); // a list item showing it asks again
+                break;
         }
-        if (!drawnAnew) return;
-        _requested = true;
-        request(this);
     }
+
+    private void RaiseImage() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Image)));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }
@@ -953,6 +962,37 @@ public partial class DocumentTab : UserControl, IDisposable
     public Task Redo() => Session.CanRedo ? Step(Session.RedoAsync, Session.RedoLabel, Strings.Tab_RedoDone, Strings.Tab_RedoFailed) : Task.CompletedTask;
 
     /// <summary>
+    /// Takes back the last step, labelled <paramref name="label"/>, for certain: a signature or verification data the user
+    /// didn't save goes, whatever was writing at that moment. <see cref="Undo"/> does nothing while the tab is busy, and the
+    /// session refuses while an edit holds it: this waits for the tab to be idle and tries again. False (and logged) when the
+    /// last step isn't <paramref name="label"/> any more or it couldn't be undone.
+    /// </summary>
+    public async Task<bool> UndoStepAsync(string label)
+    {
+        for (var attempt = 0; attempt < 40 && !_disposed; attempt++)
+        {
+            await WhenIdle();
+            if (_disposed || Session.UndoLabel != label) break;
+            if (IsBusy) continue;
+            using (BeginBusy(null))
+            {
+                try
+                {
+                    if (await Session.UndoAsync()) return true;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or MuPDFCore.MuPDFException)
+                {
+                    Log.Write($"Undoing \"{label}\" failed: {ex.Message}");
+                    return false;
+                }
+            }
+            await Task.Delay(50); // another edit held the session: it ends soon
+        }
+        if (!_disposed) Log.Write($"Undoing \"{label}\" didn't happen: the last step is {(Session.UndoLabel is { } l ? $"\"{l}\"" : "none")}");
+        return false;
+    }
+
+    /// <summary>
     /// Undo or redo: the step's engine opens off the UI thread while the tab is held (an edit started meanwhile waits), then
     /// the content is swapped in.
     /// </summary>
@@ -1054,6 +1094,8 @@ public partial class DocumentTab : UserControl, IDisposable
         // After undo/redo the same positions may hold different pages (e.g. undoing a Move): don't carry the selection over.
         int[] organizerSelection = IsOrganizing && !e.SteppedHistory && Organizer.PageCount == Session.Engine.PageCount ? Organizer.SelectedPages : [];
         _scheduler.Clear();
+        // Undo and Redo take field values back: none drawn until its pages' pictures land is the document's now.
+        if (e.SteppedHistory) Viewer.ForgetDrawnValues();
         // An edit that leaves the pages as they were keeps the open field editor (typing continues).
         // Pictures drawn with chosen layers (the view engine) aren't the document's: every page is drawn again.
         var drawn = _viewEngine is null ? refresh : refresh with { What = refresh.What | DocumentViews.PagePictures | DocumentViews.PageText, Pages = null };
@@ -1133,7 +1175,7 @@ public partial class DocumentTab : UserControl, IDisposable
                     item.MarkFailed();
                     return;
                 }
-                item.Image = bmp;
+                item.Show(bmp);
                 _thumbsWithImages.Remove(item); // drawn anew after a change: once in the list
                 // Keep the most recently rendered thumbnails; older ones re-render if scrolled back into view.
                 _thumbsWithImages.AddLast(item);

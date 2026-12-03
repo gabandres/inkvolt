@@ -257,6 +257,7 @@ public partial class DocumentTab
         if (_second is null) return;
         var hadFocus = _second.IsKeyboardFocusWithin;
         SecondPaneHost.Children.Remove(_second);
+        _second.Detach(); // the tab's engine would hold the closed pane until it is retired
         _second = null;
         _secondScheduler?.Dispose();
         _secondScheduler = null;

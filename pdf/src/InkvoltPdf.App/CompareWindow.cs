@@ -68,7 +68,7 @@ internal sealed class CompareWindow : Window
 
     // The rows sit on a canvas the height of them all; only those near the view are its children (RealizeRows), so a
     // comparison of thousands of pages lays out a handful of row elements, not one per page pair.
-    private readonly Canvas _rowsPanel = new();
+    private readonly CompareRowsPanel _rowsPanel;
     private readonly ScrollViewer _scroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Visible, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
     private readonly ListBox _list = new() { BorderThickness = new Thickness(0) };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -92,6 +92,7 @@ internal sealed class CompareWindow : Window
 
     private CompareWindow(MainWindow host, CompareSide oldSide, CompareSide newSide)
     {
+        _rowsPanel = new CompareRowsPanel(() => _rows);
         _host = host;
         _old = oldSide;
         _new = newSide;
@@ -551,8 +552,10 @@ internal sealed class CompareWindow : Window
                 row.NewPage is { } n ? _newEngine!.GetPage(n) : null) { Label = RowLabel(row) };
             view.MouseLeftButtonDown += (_, e) => OnRowClick(view, e);
             AutomationProperties.SetName(view, view.Label);
+            view.ScrollTo = v => { if (v.Index < _tops.Length) _scroll.ScrollToVerticalOffset(_tops[v.Index]); };
             _rows.Add(view);
         }
+        _rowsPanel.RowsChanged();
 
         _rowOfOld = new int[_oldText.Length];
         _rowOfNew = new int[_newText.Length];
@@ -1187,6 +1190,47 @@ internal sealed class CompareWindow : Window
     }
 
     internal bool DevIdle => _busy.Visibility != Visibility.Visible && !_pumping && !_checking;
+
+    /// <summary>Dev scripts (<c>compareuia</c>): the rows UI Automation lists, and how many of them are on the canvas now.</summary>
+    internal (int Listed, int Realized, string? Last) DevAutomationRows()
+    {
+        var peer = UIElementAutomationPeer.CreatePeerForElement(_rowsPanel);
+        var children = peer?.GetChildren() ?? [];
+        return (children.Count, _rowsPanel.Children.Count, children.Count > 0 ? children[^1].GetName() : null);
+    }
+
+    /// <summary>Dev scripts (<c>compareuia</c>): UI Automation brings row <paramref name="index"/> into view (its ScrollItem pattern).</summary>
+    internal bool DevAutomationScrollTo(int index)
+    {
+        var children = UIElementAutomationPeer.CreatePeerForElement(_rowsPanel)?.GetChildren();
+        if (children is null || index < 0 || index >= children.Count || children[index].GetPattern(PatternInterface.ScrollItem) is not System.Windows.Automation.Provider.IScrollItemProvider item) return false;
+        item.ScrollIntoView();
+        return true;
+    }
+}
+
+/// <summary>
+/// The canvas the compare rows sit on. Only the rows near the view are its children (the window realizes them as it
+/// scrolls), but its automation peer lists every row, in order, so Narrator and other UI Automation clients reach every
+/// page pair; a row off screen is brought into view with its ScrollItem pattern.
+/// </summary>
+internal sealed class CompareRowsPanel(Func<IReadOnlyList<CompareRowView>> rows) : Canvas
+{
+    public IReadOnlyList<CompareRowView> Rows => rows();
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    /// <summary>The rows were made again: the peer's children are read again.</summary>
+    public void RowsChanged() => UIElementAutomationPeer.FromElement(this)?.ResetChildrenCache();
+
+    private sealed class Peer(CompareRowsPanel owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.List;
+        protected override string GetClassNameCore() => nameof(CompareRowsPanel);
+
+        protected override List<AutomationPeer> GetChildrenCore() =>
+            [.. owner.Rows.Select(UIElementAutomationPeer.CreatePeerForElement).OfType<AutomationPeer>()];
+    }
 }
 
 /// <summary>
@@ -1554,4 +1598,19 @@ internal sealed class CompareRowView : FrameworkElement
     }
 
     protected override Size MeasureOverride(Size availableSize) => new(double.IsNaN(Width) ? 0 : Width, double.IsNaN(Height) ? 0 : Height);
+
+    /// <summary>Brings the row into view (the window scrolls to it): what UI Automation's ScrollItem asks of a row off screen.</summary>
+    public Action<CompareRowView>? ScrollTo { get; set; }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+
+    /// <summary>A page pair for UI Automation: named by its header (<see cref="Label"/>), brought into view on request.</summary>
+    private sealed class Peer(CompareRowView owner) : FrameworkElementAutomationPeer(owner), System.Windows.Automation.Provider.IScrollItemProvider
+    {
+        protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.ListItem;
+        protected override string GetClassNameCore() => nameof(CompareRowView);
+        protected override string GetNameCore() => owner.Label;
+        public override object? GetPattern(PatternInterface patternInterface) => patternInterface == PatternInterface.ScrollItem ? this : base.GetPattern(patternInterface);
+        public void ScrollIntoView() => owner.ScrollTo?.Invoke(owner);
+    }
 }

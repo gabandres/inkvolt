@@ -72,12 +72,16 @@ public static class DocumentReaders
 /// goes through <see cref="PdfObj.Open"/>). The readers asked for are run on one worker over one import read of the
 /// document, those whose names the bytes never mention not at all (<see cref="DocumentSession.MayContain"/>); each result
 /// is kept with the content, so the same content (an undo or redo back to it) isn't read again while it is among the last
-/// few. A reader that throws, or a read of the document that fails, faults that reader's task.
+/// few of its session's. A reader that throws, or a read of the document that fails, faults that reader's task, which isn't
+/// kept: the next ask reads again (a file opened in place may have been held by another program for a moment).
 /// </summary>
 public sealed class DocumentReads
 {
-    /// <summary>How many contents' reads are kept (the one shown, and the steps an undo or redo goes back to).</summary>
+    /// <summary>How many contents' reads are kept for each session (the one shown, and the steps an undo or redo goes back to).</summary>
     private const int Kept = 3;
+
+    /// <summary>How many are kept in all: one document's edits never push another's out, until this many documents are open.</summary>
+    private const int KeptInAll = 3 * 16;
 
     /// <summary>How long the worker waits for another reader before it lets the document read go: each view asks from its own task.</summary>
     private static readonly TimeSpan Linger = TimeSpan.FromMilliseconds(60);
@@ -142,7 +146,14 @@ public sealed class DocumentReads
                 }
             var reads = new DocumentReads(key, password, () => session.DataOf(key), name => session.MayContain(key, name), session);
             Recent.AddFirst(reads);
-            while (Recent.Count > Kept) Recent.RemoveLast();
+            var ofSession = 0;
+            for (var node = Recent.First; node is not null;)
+            {
+                var next = node.Next;
+                if (ReferenceEquals(node.Value._session, session) && ++ofSession > Kept) Recent.Remove(node);
+                node = next;
+            }
+            while (Recent.Count > KeptInAll) Recent.RemoveLast();
             return reads;
         }
     }
@@ -150,6 +161,9 @@ public sealed class DocumentReads
     /// <summary>The reads of bytes outside a session (tests).</summary>
     internal static DocumentReads Of(byte[] data, string? password) =>
         new(data, password, () => data, name => PdfNames.MayContain(PdfNames.ScanOnce(data), name));
+
+    /// <summary>The reads of bytes that may not be there when asked for (tests: a file opened in place, held by another program).</summary>
+    internal static DocumentReads Of(Func<byte[]> data, string? password) => new(data, password, data, _ => true);
 
     /// <summary>What <paramref name="reader"/> reads: kept from before, or read on this content's worker with the other readers asked for meanwhile.</summary>
     public Task<T> ReadAsync<T>(DocumentReader<T> reader)
@@ -174,7 +188,6 @@ public sealed class DocumentReads
     private void Drain()
     {
         PdfDocument? doc = null;
-        Exception? failed = null;
         try
         {
             while (true)
@@ -195,7 +208,7 @@ public sealed class DocumentReads
                     work.SetAbsent();
                     continue;
                 }
-                if (doc is null && failed is null)
+                if (doc is null)
                 {
                     Interlocked.Increment(ref _parses);
                     try
@@ -204,11 +217,23 @@ public sealed class DocumentReads
                     }
                     catch (Exception ex)
                     {
-                        failed = ex;
+                        // Every reader asked so far fails with it, and none is kept: the next ask starts a worker that reads again.
+                        List<Work> failed = [work];
+                        lock (_gate)
+                        {
+                            while (_queue.Count > 0) failed.Add(_queue.Dequeue());
+                            foreach (var w in failed) Unkeep(w);
+                            _working = false;
+                        }
+                        foreach (var w in failed) w.Fail(ex);
+                        return;
                     }
                 }
-                if (failed is not null) work.Fail(failed);
-                else work.Run(doc!);
+                if (work.Run(doc) is { } error)
+                {
+                    lock (_gate) Unkeep(work);
+                    work.Fail(error);
+                }
             }
         }
         finally
@@ -217,37 +242,50 @@ public sealed class DocumentReads
         }
     }
 
+    /// <summary>A failed reader's task goes before it is faulted (under _gate), so a view asking again at once reads again.</summary>
+    private void Unkeep(Work work)
+    {
+        if (_results.TryGetValue(work.Reader, out var kept) && ReferenceEquals(kept, work.Task)) _results.Remove(work.Reader);
+    }
+
     private abstract class Work
     {
+        public abstract object Reader { get; }
+        public abstract Task Task { get; }
         public abstract string[] Names { get; }
         public abstract void SetAbsent();
-        public abstract void Run(PdfDocument doc);
+
+        /// <summary>Runs the reader: its result is set, or the exception it threw returned (to <see cref="Fail"/> with).</summary>
+        public abstract Exception? Run(PdfDocument doc);
+
         public abstract void Fail(Exception ex);
     }
 
     private sealed class Work<T>(DocumentReader<T> reader) : Work
     {
         public TaskCompletionSource<T> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override object Reader => reader;
+        public override Task Task => Done.Task;
         public override string[] Names => reader.Names;
         public override void SetAbsent() => Done.TrySetResult(reader.Absent);
-        public override void Fail(Exception ex) => Failed(ex);
 
         /// <summary>Faults the reader's task, marked observed: a view that never awaits it (one not needed after all) isn't logged as lost.</summary>
-        private void Failed(Exception ex)
+        public override void Fail(Exception ex)
         {
             Done.TrySetException(ex);
             _ = Done.Task.Exception;
         }
 
-        public override void Run(PdfDocument doc)
+        public override Exception? Run(PdfDocument doc)
         {
             try
             {
                 Done.TrySetResult(reader.Read(doc));
+                return null;
             }
             catch (Exception ex)
             {
-                Failed(ex);
+                return ex;
             }
         }
     }

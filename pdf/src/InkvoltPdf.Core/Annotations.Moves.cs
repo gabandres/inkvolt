@@ -43,7 +43,10 @@ public static partial class Annotations
     /// <exception cref="ArgumentOutOfRangeException">The place isn't a finite number.</exception>
     /// <exception cref="InvalidOperationException">There is no such comment, it is another kind, or a number of its place
     /// isn't one.</exception>
-    public static byte[] MoveTo(byte[] data, string? password, string id, double x, double y)
+    public static byte[] MoveTo(byte[] data, string? password, string id, double x, double y) => MoveToEdit(data, password, id, x, y).Data;
+
+    /// <summary><see cref="MoveTo"/>, saying the pages it changed: every page that lists the comment (with its page's replies and popups).</summary>
+    public static Edited MoveToEdit(byte[] data, string? password, string id, double x, double y)
     {
         CheckPosition(x, y, nameof(x));
         using var doc = OpenForEdit(data, password);
@@ -53,8 +56,10 @@ public static partial class Annotations
         var frame = FrameOf(page, annot);
         double dx = x - frame.X, dy = y - frame.Y;
         if (!double.IsFinite(dx) || !double.IsFinite(dy)) throw new ArgumentOutOfRangeException(nameof(x), PdfStrings.Annot_PositionNotNumber);
-        if (Math.Abs(dx) < 1e-6 && Math.Abs(dy) < 1e-6) return data;
-        return MoveIn(doc, p, annot, dx, dy) ? PdfObj.Save(doc) : data;
+        if (Math.Abs(dx) < 1e-6 && Math.Abs(dy) < 1e-6) return new Edited(data, DocumentChange.Nothing);
+        if (!MoveIn(doc, p, annot, dx, dy)) return new Edited(data, DocumentChange.Nothing);
+        var change = DocumentChange.Annotations(ListedOn(doc, annot, p));
+        return new Edited(PdfObj.Save(doc), change);
     }
 
     /// <summary>
