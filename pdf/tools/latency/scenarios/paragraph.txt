@@ -1,0 +1,17 @@
+# Edit Text & Images: open a paragraph, type 20 characters, click away (then undo, outside the timed phase).
+fixture page1.pdf
+iterations 30
+memory on
+setup:
+spelling on
+zoom fitpage
+page 1
+wait 2000
+editcontent on
+each:
+latstep open idle,editor editpara 1 1
+latkeys type abcdefghijklmnopqrst
+latleave leave noeditor,final
+mark -
+undo
+latwait restore final

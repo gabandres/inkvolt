@@ -31,6 +31,10 @@
     <Compile Include="..\..\tools\ocr-corpus\PhotoCorpus.cs" Link="OcrCorpus\PhotoCorpus.cs" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The interaction latency harness's statistics and targets (pdf/tools/latency; its runner drives the app) -->
+    <Compile Include="..\..\tools\latency\LatencyStats.cs" Link="Latency\LatencyStats.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Time limits and cancellation for both test projects (CI's runners are slower) -->
     <Compile Include="..\..\..\shared\Testing\Timing.cs" Link="Timing.cs" />
     <Using Include="Inkvolt.Testing" />

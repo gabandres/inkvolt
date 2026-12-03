@@ -1,0 +1,23 @@
+# Page Down through a 200-page text file: 10 presses an iteration (each back at page 1 first, outside the timed phase).
+fixture long.pdf
+iterations 10
+memory off
+setup:
+zoom fitwidth
+wait 2000
+focusname Viewer
+each:
+mark -
+page 1
+latwait top picture
+mark {phase}
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown
+latkey pgdn idle,picture PageDown

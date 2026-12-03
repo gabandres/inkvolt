@@ -1,0 +1,11 @@
+# Ctrl+wheel: a burst of 8 notches in, then 8 out, on a 200-page file.
+fixture long.pdf
+iterations 30
+memory on
+setup:
+zoom 100
+page 1
+wait 2000
+each:
+latwheel in final 8 120 15
+latwheel out final 8 -120 15

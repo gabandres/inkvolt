@@ -1,0 +1,11 @@
+# Open a 1-page file in a freshly started app (time to its first picture), then its memory after 10 s idle.
+# Each process is one sample.
+fixture none
+processes 5
+iterations 0
+setup:
+mark open
+latopen open picture,final {fixtures}\page1.pdf
+mark -
+wait 10000
+latmem idle

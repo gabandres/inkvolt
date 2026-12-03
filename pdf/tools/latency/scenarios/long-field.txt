@@ -1,0 +1,13 @@
+# The multiline field holding about 120 words of Spanish: click in, read for a moment, click away.
+fixture form.pdf
+iterations 30
+memory on
+setup:
+spelling on
+zoom fitpage
+page 1
+wait 2000
+each:
+latfield enter editor 1 306 500
+wait 300
+latleave leave noeditor,final

@@ -1,0 +1,18 @@
+# The Comments pane's filter: type a word into it (the benchmark's comments.pdf, 10,000 comments, when it was made;
+# else 500 comments), then clear it outside the timed phase. Few iterations: on 10,000 comments a key took 5 to 150 s
+# at the baseline (2026-12-02).
+fixture comments
+iterations 3
+memory off
+setup:
+zoom fitpage
+page 1
+pane comments
+wait 10000
+each:
+focusname CommentFilter
+key A ctrl
+latkeys type lant
+mark -
+key Back
+latwait cleared idle
