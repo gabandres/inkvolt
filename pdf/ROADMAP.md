@@ -311,8 +311,10 @@ Acrobat users report freezes on 200-500 page files and large drawings
 no vendor publishes numbers. **Targets** on a mid-range ARM64 laptop: first page under 1 s, scrolling at 60 fps with no
 blank page after a 200 ms pause, Find across 5,000 pages under 5 s, the comment list under 2 s, memory under 1.5 GB. The
 benchmark (`pdf/tools/bench`, a release step) measures them; the latest run is
-[tools/bench/RESULTS.md](tools/bench/RESULTS.md): every target met but the 1 GB drawing set's scroll and Find (the
-accepted limit, below). A release that misses a target says so.
+[tools/bench/RESULTS.md](tools/bench/RESULTS.md) (2026-12-03): every target met but the 1 GB drawing set's first page,
+scroll and Find (the accepted limit, below), comments.pdf's first page (1.08 s, MuPDF opening a file of 10,000 comments)
+and one of scan.pdf's first 20 pages (268 ms). A release that misses a target says so. In the app, a file opened in place
+is not read into memory as it opens (5 s after opening: scan.pdf 511 MB private, drawings.pdf 567 MB).
 - **Find workers** (`Core/FindWorkers.cs`): a long Find reads text in helper processes of the app (`--find-worker`),
   because MuPDFCore's native wrapper guards MuPDF's allocations with process-wide mutexes: threads in one process don't
   scale, processes do. A file with a password stays in process (no secret crosses a pipe).
@@ -359,6 +361,18 @@ over 30 iterations of any scenario; a one-page file idle at 10 s in under 300 MB
 field, a check box, a sticky note, an ink stroke, undo/redo, Edit Text & Images, the Comments filter, a zoom burst,
 Page Down through 200 pages and opening a file, from outside the code it times; the latest run is
 [tools/latency/RESULTS.md](tools/latency/RESULTS.md). The first run is the baseline before the 1.21.0 speed work.
+- **Still missed after the 1.21.0 work (2026-12-03), and why:** opening the first file in a session holds the UI thread
+  157-190 ms: the document tab builds every pane at once (850 elements, 106-137 ms the first time in a process; making the
+  panes and Prepare Form's panels on first use is what is left), and now and then 200-500 ms more as the keyboard focus
+  moves to the new view and Windows' text services redraw their input indicator (outside the app). A key's number (p95
+  22 ms in a field, 30 ms in Edit Text & Images) is taken at the dispatcher's idle: the key is handled and its frame drawn
+  in 4-10 ms, then WPF holds idle-priority work on its background timer (10 ms or more while any message is pending), so
+  the measure, not the key's work, makes most of the miss. Sporadic blocks (one of 30 iterations): a Comments filter on
+  10,000 comments regrouping its list (275-357 ms), and UI Automation events delivered to a screen-reading client.
+- **Proposed, for the owner to decide: the idle working set.** 300 MB is out of reach on the GPU path: with a one-page
+  file the app idles at 440-530 MB, the start page alone at 280-290 MB, and Windows' Direct3D 9-on-12 layer with this
+  laptop's Qualcomm driver holds 250-320 MB of it (the same file in software rendering idles at 209 MB, but scrolling
+  drops from 57 to 17 fps; the pictures' scaling mode makes no difference). Proposed target: under 550 MB on this laptop.
 
 ## Wave 4 (market check, 2026-11-21)
 
