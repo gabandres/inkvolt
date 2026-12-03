@@ -44,7 +44,7 @@ internal static class DevPerf
         void Sample(string label)
         {
             using var p = Process.GetCurrentProcess();
-            report.AppendLine($"{label}\tcpu_ms={(p.TotalProcessorTime - cpu0).TotalMilliseconds:F0}\tprivate_mb={p.PrivateMemorySize64 / 1048576.0:F1}\tws_mb={p.WorkingSet64 / 1048576.0:F1}\tmanaged_mb={GC.GetTotalMemory(false) / 1048576.0:F1}");
+            report.AppendLine($"{label}\tcpu_ms={(p.TotalProcessorTime - cpu0).TotalMilliseconds:F0}\tprivate_mb={p.PrivateMemorySize64 / 1048576.0:F1}\tws_mb={p.WorkingSet64 / 1048576.0:F1}\tmanaged_mb={GC.GetTotalMemory(false) / 1048576.0:F1}\tgc_committed_mb={GC.GetGCMemoryInfo().TotalCommittedBytes / 1048576.0:F1}");
         }
         void Blocks(string label, double from, double to)
         {

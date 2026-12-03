@@ -2376,16 +2376,38 @@ public sealed partial class ScanPageViewModel : ObservableObject
     /// <summary>One of the pages' heavy steps, on a worker, when <see cref="PageWork"/> has room.</summary>
     private static async Task<T> PageWorkAsync<T>(Func<Task<T>> work)
     {
-        await PageWork.WaitAsync().ConfigureAwait(false);
+        Interlocked.Increment(ref _pageWorking);
         try
         {
-            return await Task.Run(work).ConfigureAwait(false);
+            await PageWork.WaitAsync().ConfigureAwait(false);
+            try
+            {
+                return await Task.Run(work).ConfigureAwait(false);
+            }
+            finally
+            {
+                PageWork.Release();
+            }
         }
         finally
         {
-            PageWork.Release();
+            if (Interlocked.Decrement(ref _pageWorking) == 0) GiveBack.Change(GiveBackAfter, Timeout.InfiniteTimeSpan);
         }
     }
+
+    private static int _pageWorking;
+
+    private static readonly TimeSpan GiveBackAfter = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The pages' work done (none for <see cref="GiveBackAfter"/>): one full, compacting collection gives the memory their page-sized
+    /// buffers took back to Windows. Without it the collector kept it for the next scan: 96 MB committed for 18 MB in use after 24
+    /// pages, held as long as the app ran, in the notification area too.
+    /// </summary>
+    private static readonly Timer GiveBack = new(_ =>
+    {
+        if (Volatile.Read(ref _pageWorking) == 0) GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }, null, Timeout.Infinite, Timeout.Infinite);
 
     private readonly bool _ocr;
     private (PageEdits Edits, Task<byte[]> Jpeg)? _jpeg;
