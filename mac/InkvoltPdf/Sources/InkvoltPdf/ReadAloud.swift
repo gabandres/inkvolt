@@ -122,7 +122,13 @@ final class ReadAloud {
     private weak var controller: DocumentWindowController?
     let bar = ReadAloudBar()
     private(set) var speaker: ReadAloudSpeaker
-    private let voices: [(id: String, title: String)]
+    /// macOS's voices, listed when Read Aloud is first used in this window (listing them took tens of ms at every open).
+    private lazy var voices: [(id: String, title: String)] = {
+        let all = ReadAloudVoices.all()
+        bar.setVoices(all.map(\.title), selected: all.firstIndex { $0.id == Self.voiceId } ?? 0)
+        if Self.voiceId == nil { Self.voiceId = all.first?.id }
+        return all
+    }()
 
     private(set) var isActive = false
     private(set) var isPaused = false
@@ -137,11 +143,8 @@ final class ReadAloud {
     init(controller: DocumentWindowController) {
         self.controller = controller
         speaker = SystemSpeaker()
-        voices = ReadAloudVoices.all()
         bar.isHidden = true
-        bar.setVoices(voices.map(\.title), selected: voices.firstIndex { $0.id == Self.voiceId } ?? 0)
         bar.setSpeeds(Self.speeds.map { Self.speedTitle($0) }, selected: Self.speeds.firstIndex(of: Self.speed) ?? 1)
-        if Self.voiceId == nil { Self.voiceId = voices.first?.id }
         bar.onPrevious = { [weak self] in self?.skip(-1) }
         bar.onPause = { [weak self] in self?.togglePause() }
         bar.onNext = { [weak self] in self?.skip(1) }
