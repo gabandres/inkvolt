@@ -104,6 +104,8 @@ public partial class DocumentTab : UserControl, IDisposable
     private bool _syncingSelection;
     private readonly LinkedList<ThumbItem> _thumbsWithImages = new();
     private const int MaxThumbImages = 300;
+    /// <summary>Thumbnail pixels kept at most (16 MB in 32 bits): some 80 Letter pages at 150 %, far more than the pane shows.</summary>
+    private const long MaxThumbPixels = 4_000_000;
 
     // Search state
     private CancellationTokenSource? _searchCts;
@@ -1066,7 +1068,7 @@ public partial class DocumentTab : UserControl, IDisposable
         var scale = item.Width / g.Width * VisualTreeHelper.GetDpi(this).DpiScaleX;
         var invert = Viewer.InvertColors;
         _scheduler.Enqueue($"t{item.Index}", 1000 + item.Index * 1e-6,
-            ct => PageViewer.ToBitmap(engine.Render(item.Index, scale, cancel: ct), invert),
+            ct => PageViewer.ToBitmap(engine.RenderScreen(item.Index, scale, cancel: ct), invert, ct),
             result =>
             {
                 if (gen != _thumbGeneration) return;
@@ -1079,9 +1081,12 @@ public partial class DocumentTab : UserControl, IDisposable
                 _thumbsWithImages.Remove(item); // drawn anew after a change: once in the list
                 // Keep the most recently rendered thumbnails; older ones re-render if scrolled back into view.
                 _thumbsWithImages.AddLast(item);
-                while (_thumbsWithImages.Count > MaxThumbImages)
+                var pixels = _thumbsWithImages.Sum(t => t.Image is { } i ? (long)i.PixelWidth * i.PixelHeight : 0);
+                while (_thumbsWithImages.Count > MaxThumbImages || pixels > MaxThumbPixels && _thumbsWithImages.Count > 1)
                 {
-                    _thumbsWithImages.First!.Value.Release();
+                    var oldest = _thumbsWithImages.First!.Value;
+                    if (oldest.Image is { } i) pixels -= (long)i.PixelWidth * i.PixelHeight;
+                    oldest.Release();
                     _thumbsWithImages.RemoveFirst();
                 }
             },
