@@ -46,7 +46,7 @@ public sealed partial class PageViewer
         _lastClick = null;
         if (_selAnchor is null && _selActive is null) return;
         _selAnchor = _selActive = _caretBrowsing ? _selActive : null; // caret browsing keeps the caret
-        _surface.InvalidateVisual();
+        InvalidateMarks();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -57,7 +57,7 @@ public sealed partial class PageViewer
         if (_tool != ViewerTool.SelectText) Tool = ViewerTool.SelectText;
         _selAnchor = new TextPos(0, 0);
         _selActive = new TextPos(PageCount - 1, int.MaxValue);
-        _surface.InvalidateVisual();
+        InvalidateMarks();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
         if (PageCount > LargeCopyPages) StatusMessage?.Invoke(this, Loc.Format(Strings.Viewer_SelectedAllText, PageCount));
     }
@@ -65,8 +65,9 @@ public sealed partial class PageViewer
     private const int LargeCopyPages = 20;
 
     /// <summary>
-    /// The selected text, read synchronously (pages not yet loaded are extracted on the calling thread). Fine for a few
-    /// pages; for long selections use <see cref="GetSelectedTextAsync"/> or <see cref="CopySelectionAsync"/>.
+    /// The selected text, read synchronously (pages not yet loaded are extracted on the calling thread). Only for a
+    /// selection on one page whose text is shown (a selection drawn with the mouse); a caller that can await uses
+    /// <see cref="GetSelectedTextAsync"/> or <see cref="CopySelectionAsync"/>.
     /// </summary>
     public string GetSelectedText()
     {
@@ -236,7 +237,7 @@ public sealed partial class PageViewer
         _selAnchor = shift ? _selAnchor ?? caret : to;
         _selActive = to;
         RevealCaret(to);
-        _surface.InvalidateVisual();
+        InvalidateMarks();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
@@ -329,6 +330,6 @@ public sealed partial class PageViewer
         if (c.Page < 0 || c.Page >= PageCount) return;
         if (_texts.TryGetValue(c.Page, out var t) && CaretRect(t, c.Caret) is { } r) EnsureVisible(c.Page, r.Inflate(2));
         else if (c.Page < _rects.Length && (_rects[c.Page].IsEmpty || !_rects[c.Page].IntersectsWith(Viewport))) GoToPage(c.Page, record: false);
-        _surface.InvalidateVisual();
+        InvalidateMarks(); // a scroll repaints the pages too
     }
 }

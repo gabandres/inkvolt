@@ -27,8 +27,19 @@ public partial class DocumentTab
         // A paragraph just committed is still being written: find in the document as it will be.
         for (var i = 0; IsBusy && i < 200; i++) await Task.Delay(50);
         // The selected words (a phrase on one line) are what people usually mean to replace.
-        if (Viewer.HasSelection && Viewer.GetSelectedText().Trim() is { Length: > 0 and <= 200 } selected && !selected.Contains('\n'))
-            LastReplaceQuery = LastReplaceQuery with { Find = selected };
+        // A phrase on one line is on one page: a longer selection (Select All on a long book) isn't read for it.
+        if (Viewer.HasSelection && Viewer.SelectionIsOnOnePage)
+        {
+            try
+            {
+                if ((await Viewer.GetSelectedTextAsync()).Trim() is { Length: > 0 and <= 200 } selected && !selected.Contains('\n'))
+                    LastReplaceQuery = LastReplaceQuery with { Find = selected };
+            }
+            catch (ObjectDisposedException)
+            {
+                // the document changed meanwhile: the dialog opens with the last search
+            }
+        }
         if (ReplaceDialog.Show(owner, this) is not var (matches, with)) return;
         await ReplaceMatches(matches, with, all: true);
     }

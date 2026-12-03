@@ -204,7 +204,7 @@
                         </WrapPanel>
                         <TextBlock x:Name="CommentsEmpty" DockPanel.Dock="Top" Margin="4,10,4,0" TextWrapping="Wrap" Style="{StaticResource Caption}" />
                         <ListBox x:Name="CommentList" BorderThickness="0" Background="Transparent" Margin="-4,4,-4,0"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" VirtualizingPanel.IsVirtualizing="True"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                                  VirtualizingPanel.IsVirtualizingWhenGrouping="True" VirtualizingPanel.ScrollUnit="Pixel"
                                  AutomationProperties.Name="{x:Static loc:Strings.Tab_Comments}">
                             <ListBox.ItemContainerStyle>
@@ -467,6 +467,7 @@
                         <TextBlock DockPanel.Dock="Bottom" TextWrapping="Wrap" Margin="4,6,4,0" Style="{StaticResource Caption}"
                                    Text="{x:Static loc:Strings.Tab_ReadingOrderHelp}" />
                         <ListBox x:Name="RoList" BorderThickness="0" Background="Transparent" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True"
                                  HorizontalContentAlignment="Stretch" AllowDrop="True"
                                  AutomationProperties.Name="{x:Static loc:Strings.Tab_ReadingOrderList}">
                             <ListBox.ItemTemplate>

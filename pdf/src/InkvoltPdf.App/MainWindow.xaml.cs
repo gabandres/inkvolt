@@ -289,6 +289,7 @@ public partial class MainWindow : Window
     /// <summary>Tabs that would read the same get their file name or folder added (a title from the document can repeat).</summary>
     private void RelabelTabs()
     {
+        UiCounters.Relabel++;
         var labels = TabLabels.For([.. _tabs.Select(t => (t.Title, t.Tab.Session.FilePath))]);
         for (var i = 0; i < _tabs.Count; i++) _tabs[i].Label = labels[i];
     }
@@ -792,14 +793,20 @@ public partial class MainWindow : Window
             RelabelTabs();
             if (ActiveTab == tab) UpdateUi();
         };
+        EventHandler view = (_, _) =>
+        {
+            if (ActiveTab == tab) UpdateViewUi();
+        };
         EventHandler<Toast> toast = (_, t) => ShowToast(t, tab);
         EventHandler<string?> sign = (_, field) => { if (ActiveTab == tab && !tab.IsBusy) _ = SignDigitallyAsync(tab, field); };
         tab.StateChanged += state;
+        tab.ViewChanged += view;
         tab.Toast += toast;
         tab.SignRequested += sign;
         _unwire[model] = () =>
         {
             tab.StateChanged -= state;
+            tab.ViewChanged -= view;
             tab.Toast -= toast;
             tab.SignRequested -= sign;
         };
@@ -2831,6 +2838,7 @@ public partial class MainWindow : Window
 
     private void UpdateUi()
     {
+        UiCounters.FullUi++;
         var t = ActiveTab;
         var has = _tabs.Count > 0;
         DocsHost.Visibility = has ? Visibility.Visible : Visibility.Collapsed;
@@ -2873,12 +2881,7 @@ public partial class MainWindow : Window
         RedactTextMenu.IsEnabled = pdf && v!.HasSelection;
         RedactHitsMenu.IsEnabled = pdf && t!.HasSearchResults;
         HighlightFieldsMenu.IsChecked = v is { HasFormFields: true, HighlightFields: true };
-        FitWidthMenu.IsChecked = v?.ZoomMode == ZoomMode.FitWidth;
-        FitPageMenu.IsChecked = v?.ZoomMode == ZoomMode.FitPage;
-        SingleMenu.IsChecked = v?.Layout == ViewLayout.SinglePage;
-        ContinuousMenu.IsChecked = v?.Layout == ViewLayout.Continuous;
-        FacingMenu.IsChecked = v?.Layout == ViewLayout.Facing;
-        CoverMenu.IsChecked = v?.Layout == ViewLayout.FacingCover;
+        ShowViewChecks(t);
         NavPaneMenu.IsChecked = t?.NavPaneVisible ?? AppSettings.Current.NavPaneVisible;
         OrganizeMenu.IsChecked = t?.IsOrganizing == true;
         ReflowMenu.IsChecked = t?.IsReflowing == true;
@@ -2898,7 +2901,40 @@ public partial class MainWindow : Window
         RedoMenu.Header = t?.Session.RedoLabel is { } r ? Loc.Format(Strings.Main_RedoWhatMenu, r) : Strings.Main_RedoMenu;
         UndoButton.ToolTip = Cmd.Tip(t?.Session.UndoLabel is { } u2 ? Loc.Format(Strings.Main_UndoWhat, u2) : Strings.Common_Undo, Cmd.Undo);
         RedoButton.ToolTip = Cmd.Tip(t?.Session.RedoLabel is { } r2 ? Loc.Format(Strings.Main_RedoWhat, r2) : Strings.Common_Redo, Cmd.Redo);
+        UiCounters.Requery++;
+        _pageEnds = PageEnds(t);
         CommandManager.InvalidateRequerySuggested();
+    }
+
+    private (bool First, bool Last)? _pageEnds; // the active view at its first or last page, as the last requery saw it
+
+    private static (bool First, bool Last)? PageEnds(DocumentTab? t) =>
+        t?.ActiveView is { PageCount: > 0 } view ? (view.CurrentPage <= 0, view.CurrentPage >= view.PageCount - 1) : null;
+
+    /// <summary>
+    /// The page or zoom changed (a scroll, Ctrl+wheel): the zoom and layout checks only. Of the commands, only First,
+    /// Previous, Next and Last Page depend on the page, so they are asked again only when the view reaches or leaves an end.
+    /// </summary>
+    private void UpdateViewUi()
+    {
+        UiCounters.ViewUi++;
+        var t = ActiveTab;
+        ShowViewChecks(t);
+        if (PageEnds(t) == _pageEnds) return;
+        _pageEnds = PageEnds(t);
+        UiCounters.Requery++;
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private void ShowViewChecks(DocumentTab? t)
+    {
+        var v = t?.PageView;
+        FitWidthMenu.IsChecked = v?.ZoomMode == ZoomMode.FitWidth;
+        FitPageMenu.IsChecked = v?.ZoomMode == ZoomMode.FitPage;
+        SingleMenu.IsChecked = v?.Layout == ViewLayout.SinglePage;
+        ContinuousMenu.IsChecked = v?.Layout == ViewLayout.Continuous;
+        FacingMenu.IsChecked = v?.Layout == ViewLayout.Facing;
+        CoverMenu.IsChecked = v?.Layout == ViewLayout.FacingCover;
     }
 
     private void RestorePlacement()

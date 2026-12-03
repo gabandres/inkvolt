@@ -92,7 +92,16 @@ public partial class DocumentTab
             Notify(Strings.Review_ReplaceOnePage);
             return false;
         }
-        var selected = AiProtocol.Shorten(AiText.Clean(Viewer.GetSelectedText()).Replace('\n', ' '), 80);
+        string selectedText;
+        try
+        {
+            selectedText = await Viewer.GetSelectedTextAsync(); // a page whose text isn't read yet is read off the UI thread
+        }
+        catch (ObjectDisposedException)
+        {
+            return false; // the document changed meanwhile
+        }
+        var selected = AiProtocol.Shorten(AiText.Clean(selectedText).Replace('\n', ' '), 80);
         if (await SelectionLineRects(Strings.Review_ReplaceTextTitle) is not { } parts) return false;
         if (parts.Count != 1)
         {

@@ -84,6 +84,7 @@ public sealed partial class PageViewer : ScrollViewer
     private readonly HashSet<int> _tooSlow = [];      // of those, pages refused because they took too long to read (PageChecks)
     private readonly HashSet<int> _failedTiles = [];  // pages whose detail tile failed (the base render stays)
     private readonly PaintLayer _layer;
+    private readonly PaintLayer _marks;                // above _layer: the text selection, caret and boxes being dragged (PaintMarkLayer)
     private bool _layerInTemplate;
     private Vector _paintOrigin;                       // while painting on the layer: the surface point at its top-left
 
@@ -138,6 +139,7 @@ public sealed partial class PageViewer : ScrollViewer
     {
         _surface = new PageSurface(this);
         _layer = new PaintLayer(this);
+        _marks = new PaintLayer(this);
         // The surface is the scrolled content (sized to the whole layout) and takes the mouse; inline editors (form
         // fields, Fill & Sign text) live on a canvas above it. Pages are painted by a viewport-sized layer under the
         // scrolled content (see OnApplyTemplate), so drawing never uses the huge coordinates of a long document.
@@ -164,7 +166,11 @@ public sealed partial class PageViewer : ScrollViewer
             SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
             ApplyContrast();
         };
-        Unloaded += (_, _) => SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+        Unloaded += (_, _) =>
+        {
+            SystemParameters.StaticPropertyChanged -= OnSystemParametersChanged;
+            DropPendingZoom();
+        };
         _surface.MouseLeave += (_, _) => HideLinkTip();
 
         IsManipulationEnabled = true; // hand tool; switched off for the other tools so touch acts as a mouse
@@ -178,7 +184,7 @@ public sealed partial class PageViewer : ScrollViewer
         {
             var d = e.DeltaManipulation;
             var scale = (d.Scale.X + d.Scale.Y) / 2;
-            if (Math.Abs(scale - 1) > 0.001) SetZoom(_zoom * scale, e.ManipulationOrigin);
+            if (Math.Abs(scale - 1) > 0.001) QueueZoom((_pendingZoom ?? _zoom) * scale, e.ManipulationOrigin);
             ScrollToHorizontalOffset(HorizontalOffset - d.Translation.X);
             ScrollToVerticalOffset(VerticalOffset - d.Translation.Y);
             e.Handled = true;
@@ -265,6 +271,13 @@ public sealed partial class PageViewer : ScrollViewer
     /// <summary>Dev scripts (<c>scrollbench</c>): visible pages showing no picture yet (no render has landed, and not failed).</summary>
     internal int DevBlankVisiblePages() =>
         _engine is null ? 0 : VisiblePages(Viewport).Count(p => !_failed.Contains(p) && !_full.ContainsKey(p) && !_stale.ContainsKey(p));
+
+    /// <summary>Dev scripts (<c>wheelzoom</c>): the page and point (points) under a viewport point.</summary>
+    internal (int Page, double X, double Y) DevPagePointAt(Point viewportPoint)
+    {
+        var a = CaptureAnchor(viewportPoint);
+        return (a.Page, a.Xpt, a.Ypt);
+    }
 
     private long _lastScroll; // Environment.TickCount64 of the view's last scroll
 
@@ -483,12 +496,47 @@ public sealed partial class PageViewer : ScrollViewer
         Relayout(anchor);
     }
 
-    public void ZoomStep(int direction, Point? viewportPoint = null)
+    public void ZoomStep(int direction, Point? viewportPoint = null) => SetZoom(NextZoomStep(_zoom, direction), viewportPoint);
+
+    private static double NextZoomStep(double from, int direction) => direction > 0
+        ? ZoomSteps.FirstOrDefault(z => z > from * 1.01, MaxZoom)
+        : ZoomSteps.LastOrDefault(z => z < from / 1.01, MinZoom);
+
+    // Ctrl+wheel and pinch: the zoom they ask for, applied once per frame (ApplyPendingZoom), however many events come.
+    private double? _pendingZoom;
+    private Point _pendingZoomAt;
+    private bool _zoomFrameHooked;
+
+    /// <summary>Zooms to <paramref name="zoom"/> about <paramref name="at"/> (viewport) on the next frame, with the events before it.</summary>
+    private void QueueZoom(double zoom, Point at)
     {
-        var next = direction > 0
-            ? ZoomSteps.FirstOrDefault(z => z > _zoom * 1.01, MaxZoom)
-            : ZoomSteps.LastOrDefault(z => z < _zoom / 1.01, MinZoom);
-        SetZoom(next, viewportPoint);
+        _pendingZoom = Math.Clamp(zoom, MinZoom, MaxZoom);
+        _pendingZoomAt = at;
+        if (_zoomFrameHooked) return;
+        _zoomFrameHooked = true;
+        CompositionTarget.Rendering += ApplyPendingZoom;
+    }
+
+    /// <summary>
+    /// Before the frame is laid out: one relayout for every zoom event since the last frame. The anchor is taken now, at
+    /// the latest pointer position, from the layout those events saw (nothing has moved it since), so the point under the
+    /// pointer stays put.
+    /// </summary>
+    private void ApplyPendingZoom(object? sender, EventArgs e)
+    {
+        DropPendingZoom(out var zoom);
+        if (zoom is { } z && _engine is not null) SetZoom(z, _pendingZoomAt);
+    }
+
+    private void DropPendingZoom() => DropPendingZoom(out _);
+
+    private void DropPendingZoom(out double? zoom)
+    {
+        zoom = _pendingZoom;
+        _pendingZoom = null;
+        if (!_zoomFrameHooked) return;
+        _zoomFrameHooked = false;
+        CompositionTarget.Rendering -= ApplyPendingZoom;
     }
 
     private double ViewW => ViewportWidth > 0 ? ViewportWidth : Math.Max(0, ActualWidth - SystemParameters.VerticalScrollBarWidth);
@@ -531,6 +579,8 @@ public sealed partial class PageViewer : ScrollViewer
     private void Relayout(Anchor? anchor)
     {
         if (_engine is null) return;
+        UiCounters.Relayout++;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         if (_zoomMode != ZoomMode.Custom && ViewW > 0)
             _zoom = Math.Clamp(FitZoom(), MinZoom, MaxZoom);
 
@@ -553,7 +603,7 @@ public sealed partial class PageViewer : ScrollViewer
         var dpi = DpiScale;
         double Snap(double v) => Math.Round(v * dpi) / dpi;
 
-        _rects = new Rect[n];
+        if (_rects.Length != n) _rects = new Rect[n]; // the same document: the arrays are reused (Ctrl+wheel relays out every frame)
         for (var i = 0; i < n; i++) _rects[i] = Rect.Empty;
 
         double extentW, extentH;
@@ -613,8 +663,11 @@ public sealed partial class PageViewer : ScrollViewer
         }
 
         _singleIndex = _layout == ViewLayout.SinglePage ? Math.Clamp(_currentPage, 0, n - 1) : -1;
-        _rowTop = new double[n];
-        _rowBottom = new double[n];
+        if (_rowTop.Length != n || ReferenceEquals(_rowTop, _rowBottom))
+        {
+            _rowTop = new double[n];
+            _rowBottom = new double[n];
+        }
         for (var i = 0; i < n;)
         {
             var (first, last) = RowOf(i);
@@ -634,14 +687,17 @@ public sealed partial class PageViewer : ScrollViewer
         }
 
         _surface.SetExtent(extentW, extentH);
-        UpdateLayout();
         if (anchor is { } a) RestoreAnchor(a);
         CenterCurrentRow();
-        UpdateLayout(); // apply the scroll now, so the current page is computed from the new offsets
+        // One pass measures the new extent, then the ScrollViewer runs the scrolls queued above (in its LayoutUpdated, so
+        // they are clamped to the new extent), so the current page is computed from the new offsets.
+        UiCounters.LayoutForced++;
+        UpdateLayout();
         UpdateCurrentPage();
         PositionEditor();
         _surface.InvalidateVisual();
         QueueUpdate();
+        UiCounters.Took(started, ref UiCounters.RelayoutMs, ref UiCounters.RelayoutMaxMs);
         ZoomChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1216,16 +1272,20 @@ public sealed partial class PageViewer : ScrollViewer
     public override void OnApplyTemplate()
     {
         base.OnApplyTemplate();
-        if (VisualTreeHelper.GetParent(_layer) is Panel old) old.Children.Remove(_layer);
+        foreach (var layer in new[] { _layer, _marks })
+            if (VisualTreeHelper.GetParent(layer) is Panel old) old.Children.Remove(layer);
         _layerInTemplate = false;
         if (GetTemplateChild("PART_ScrollContentPresenter") is FrameworkElement presenter && VisualTreeHelper.GetParent(presenter) is Panel panel)
         {
-            Grid.SetRow(_layer, Grid.GetRow(presenter));
-            Grid.SetColumn(_layer, Grid.GetColumn(presenter));
-            Grid.SetRowSpan(_layer, Grid.GetRowSpan(presenter));
-            Grid.SetColumnSpan(_layer, Grid.GetColumnSpan(presenter));
-            _layer.Margin = presenter.Margin;
-            panel.Children.Insert(panel.Children.IndexOf(presenter), _layer);
+            foreach (var layer in new[] { _layer, _marks })
+            {
+                Grid.SetRow(layer, Grid.GetRow(presenter));
+                Grid.SetColumn(layer, Grid.GetColumn(presenter));
+                Grid.SetRowSpan(layer, Grid.GetRowSpan(presenter));
+                Grid.SetColumnSpan(layer, Grid.GetColumnSpan(presenter));
+                layer.Margin = presenter.Margin;
+                panel.Children.Insert(panel.Children.IndexOf(presenter), layer); // _layer, then _marks above it, then the content
+            }
             _layerInTemplate = true;
         }
         _surface.InvalidateVisual();
@@ -1238,7 +1298,7 @@ public sealed partial class PageViewer : ScrollViewer
     private void Paint(DrawingContext dc, FrameworkElement target)
     {
         var vp = Viewport;
-        var onLayer = ReferenceEquals(target, _layer);
+        var onLayer = ReferenceEquals(target, _layer) || ReferenceEquals(target, _marks);
         if (!onLayer) dc.DrawRectangle(Brushes.Transparent, null, vp); // hit-testable background for mouse input
         if (_engine is null) return;
 
@@ -1247,7 +1307,8 @@ public sealed partial class PageViewer : ScrollViewer
         _paintOrigin = onLayer && content is not null ? -VisualTreeHelper.GetOffset(content) - VisualTreeHelper.GetOffset(_surface) : default;
         try
         {
-            PaintPages(dc, target, vp);
+            if (ReferenceEquals(target, _marks)) PaintMarkLayer(dc, target, vp);
+            else PaintPages(dc, target, vp);
         }
         finally
         {
@@ -1257,6 +1318,7 @@ public sealed partial class PageViewer : ScrollViewer
 
     private void PaintPages(DrawingContext dc, FrameworkElement target, Rect vp)
     {
+        UiCounters.PagePaint++;
         var engine = _engine!;
         var dpi = DpiScale;
         var deviceScale = _zoom * PtToDip * dpi;
@@ -1269,6 +1331,7 @@ public sealed partial class PageViewer : ScrollViewer
         double SnapY(double y) => (Math.Floor(origin.Y + y * dpi + 0.5) - origin.Y) / dpi;
         var focused = IsKeyboardFocusWithin;
         var po = _paintOrigin;
+        var marksHere = !_layerInTemplate; // without the template's layers, the marks are drawn with the pages
 
         foreach (var i in VisiblePages(vp))
         {
@@ -1310,39 +1373,7 @@ public sealed partial class PageViewer : ScrollViewer
                         dc.DrawRectangle(active ? pal.ActiveHit : pal.Hit, active ? pal.ActiveHitPen : null, ToSurfaceRect(i, hr.Inflate(0.5)));
                 }
 
-            if (_texts.TryGetValue(i, out var text))
-            {
-                if (selFrom is { } a && selTo is { } b && i >= a.Page && i <= b.Page)
-                {
-                    var start = i == a.Page ? a.Caret : 0;
-                    var end = i == b.Page ? b.Caret : text.Text.Length;
-                    foreach (var sr in text.GetRects(start, end)) dc.DrawRectangle(pal.Selection, null, ToSurfaceRect(i, sr));
-                }
-                if (_caretBrowsing && focused && _selActive is { } c && c.Page == i && CaretRect(text, c.Caret) is { } cr)
-                {
-                    // A zero-width box in page space: on a view turned a quarter it lies across the screen.
-                    var cs = ToSurfaceRect(i, cr);
-                    var thick = Math.Max(1.5, 2 / dpi);
-                    dc.DrawRectangle(pal.Caret, null, cs.Width <= cs.Height
-                        ? new Rect(SnapX(cs.X), cs.Y, thick, cs.Height)
-                        : new Rect(cs.X, SnapY(cs.Y), cs.Width, thick));
-                }
-            }
-
-            if (_snapPage == i)
-            {
-                var sr = RectD.FromEdges(_snapStartPt.X, _snapStartPt.Y, _snapEndPt.X, _snapEndPt.Y);
-                dc.DrawRectangle(pal.SnapFill, pal.SnapPen, ToSurfaceRect(i, sr));
-            }
-            else if (_snapArea is { } shown && shown.Page == i)
-                dc.DrawRectangle(null, pal.SnapPen, ToSurfaceRect(i, shown.Area)); // what Copy Text and Copy as Table take
-
-            if (focused && _focusLink is { } fl && fl.Page == i)
-            {
-                var fr = ToSurfaceRect(i, fl.Link.Area);
-                fr.Inflate(2, 2);
-                dc.DrawRectangle(null, pal.FocusPen, fr);
-            }
+            if (marksHere) PaintMarks(dc, i, selFrom, selTo, focused, dpi, SnapX, SnapY);
         }
         PaintRulers(dc, vp);
 
@@ -1356,6 +1387,73 @@ public sealed partial class PageViewer : ScrollViewer
             var sr = ToSurfaceRect(page, new RectD(b.PxX / b.Scale - g.OriginX, b.PxY / b.Scale - g.OriginY, w / b.Scale, h / b.Scale));
             return Math.Abs(b.Scale - deviceScale) < 1e-6 ? new Rect(SnapX(sr.X), SnapY(sr.Y), b.Image.PixelWidth / dpi, b.Image.PixelHeight / dpi) : sr;
         }
+    }
+
+    /// <summary>
+    /// The selection layer (<see cref="_marks"/>): what a drag or a key moves many times a second, so it repaints without the
+    /// pages, their pictures and every mark on them. Clipped off the rulers, which the page layer draws over the pages.
+    /// </summary>
+    private void PaintMarkLayer(DrawingContext dc, FrameworkElement target, Rect vp)
+    {
+        UiCounters.MarkPaint++;
+        var dpi = DpiScale;
+        var origin = DeviceOrigin(target, dpi);
+        double SnapX(double x) => (Math.Floor(origin.X + x * dpi + 0.5) - origin.X) / dpi;
+        double SnapY(double y) => (Math.Floor(origin.Y + y * dpi + 0.5) - origin.Y) / dpi;
+        var (selFrom, selTo) = OrderedSelection();
+        var focused = IsKeyboardFocusWithin;
+        if (_showRulers) dc.PushClip(new RectangleGeometry(new Rect(RulerSize, RulerSize, Math.Max(0, vp.Width - RulerSize), Math.Max(0, vp.Height - RulerSize))));
+        foreach (var i in VisiblePages(vp)) PaintMarks(dc, i, selFrom, selTo, focused, dpi, SnapX, SnapY);
+        if (_showRulers) dc.Pop();
+    }
+
+    /// <summary>A page's text selection, caret, Snapshot and redaction boxes being dragged, kept Snapshot box and focused link.</summary>
+    private void PaintMarks(DrawingContext dc, int i, TextPos? selFrom, TextPos? selTo, bool focused, double dpi, Func<double, double> snapX, Func<double, double> snapY)
+    {
+        var pal = _palette;
+        if (_texts.TryGetValue(i, out var text))
+        {
+            if (selFrom is { } a && selTo is { } b && i >= a.Page && i <= b.Page)
+            {
+                var start = i == a.Page ? a.Caret : 0;
+                var end = i == b.Page ? b.Caret : text.Text.Length;
+                foreach (var sr in text.GetRects(start, end)) dc.DrawRectangle(pal.Selection, null, ToSurfaceRect(i, sr));
+            }
+            if (_caretBrowsing && focused && _selActive is { } c && c.Page == i && CaretRect(text, c.Caret) is { } cr)
+            {
+                // A zero-width box in page space: on a view turned a quarter it lies across the screen.
+                var cs = ToSurfaceRect(i, cr);
+                var thick = Math.Max(1.5, 2 / dpi);
+                dc.DrawRectangle(pal.Caret, null, cs.Width <= cs.Height
+                    ? new Rect(snapX(cs.X), cs.Y, thick, cs.Height)
+                    : new Rect(cs.X, snapY(cs.Y), cs.Width, thick));
+            }
+        }
+
+        if (_snapPage == i)
+        {
+            var sr = RectD.FromEdges(_snapStartPt.X, _snapStartPt.Y, _snapEndPt.X, _snapEndPt.Y);
+            dc.DrawRectangle(pal.SnapFill, pal.SnapPen, ToSurfaceRect(i, sr));
+        }
+        else if (_snapArea is { } shown && shown.Page == i)
+            dc.DrawRectangle(null, pal.SnapPen, ToSurfaceRect(i, shown.Area)); // what Copy Text and Copy as Table take
+
+        if (_markPage == i) // a redaction box being drawn
+            dc.DrawRectangle(RedactFill, RedactDragPen, ToSurfaceRect(i, RectD.FromEdges(_markStartPt.X, _markStartPt.Y, _markEndPt.X, _markEndPt.Y)));
+
+        if (focused && _focusLink is { } fl && fl.Page == i)
+        {
+            var fr = ToSurfaceRect(i, fl.Link.Area);
+            fr.Inflate(2, 2);
+            dc.DrawRectangle(null, pal.FocusPen, fr);
+        }
+    }
+
+    /// <summary>Repaints the selection layer only (the selection, caret or a dragged box moved), or everything without it.</summary>
+    private void InvalidateMarks()
+    {
+        if (_layerInTemplate) _marks.InvalidateVisual();
+        else _surface.InvalidateVisual();
     }
 
     /// <summary>
@@ -1564,7 +1662,7 @@ public sealed partial class PageViewer : ScrollViewer
                 {
                     var pt = ToPagePoint(p, sp);
                     if (TryGetPageText(p) is { } t) _selActive = new TextPos(p, t.HitTest(pt.X, pt.Y));
-                    _surface.InvalidateVisual();
+                    InvalidateMarks();
                 }
             }
             else if (_markPage >= 0)
@@ -1572,14 +1670,14 @@ public sealed partial class PageViewer : ScrollViewer
                 var pt = ToPagePoint(_markPage, sp);
                 var g = _engine!.GetPage(_markPage);
                 _markEndPt = new Point(Math.Clamp(pt.X, 0, g.Width), Math.Clamp(pt.Y, 0, g.Height));
-                _surface.InvalidateVisual();
+                InvalidateMarks();
             }
             else if (_snapPage >= 0)
             {
                 var pt = ToPagePoint(_snapPage, sp);
                 var g = _engine!.GetPage(_snapPage);
                 _snapEndPt = new Point(Math.Clamp(pt.X, 0, g.Width), Math.Clamp(pt.Y, 0, g.Height));
-                _surface.InvalidateVisual();
+                InvalidateMarks();
             }
             return;
         }
@@ -1781,12 +1879,21 @@ public sealed partial class PageViewer : ScrollViewer
             : Loc.Format(Strings.Viewer_SnapshotFailed, ex.Message)));
     }
 
+    /// <summary>
+    /// Ctrl+wheel: a notch (120) is a zoom step, a precision touchpad's smaller delta a share of 20 %, about <paramref name="at"/>
+    /// (viewport); applied on the next frame with the notches before it (<see cref="QueueZoom"/>).
+    /// </summary>
+    internal void WheelZoom(int delta, Point at)
+    {
+        var from = _pendingZoom ?? _zoom;
+        QueueZoom(Math.Abs(delta) >= 120 && delta % 120 == 0 ? NextZoomStep(from, delta > 0 ? 1 : -1) : from * Math.Pow(1.2, delta / 120.0), at);
+    }
+
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
-            if (Math.Abs(e.Delta) >= 120 && e.Delta % 120 == 0) ZoomStep(e.Delta > 0 ? 1 : -1, e.GetPosition(this));
-            else SetZoom(_zoom * Math.Pow(1.2, e.Delta / 120.0), e.GetPosition(this));
+            WheelZoom(e.Delta, e.GetPosition(this));
             e.Handled = true;
             return;
         }
@@ -1961,6 +2068,7 @@ public sealed partial class PageViewer : ScrollViewer
             }
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(_extent)); // hit-testable background for mouse input
             owner._layer.InvalidateVisual();
+            owner._marks.InvalidateVisual();
         }
     }
 

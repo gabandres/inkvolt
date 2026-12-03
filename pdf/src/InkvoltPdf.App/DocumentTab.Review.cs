@@ -23,6 +23,10 @@ public sealed class CommentItem(AnnotationInfo info, string pageHeader, int dept
 
     public string Title => TitleOf(Info, proof);
 
+    /// <summary>What the Comments pane's filter looks in: the title, the author and the text (made once).</summary>
+    public string FilterText => _filterText ??= $"{Title} {Info.Author} {Contents}";
+    private string? _filterText;
+
     /// <summary>What a comment is called ("Highlight", "Arrow", "Callout"…); a caret by its proofreading mark when known.</summary>
     public static string TitleOf(AnnotationInfo info, ProofMarkKind? proof = null) => info.ReplyTo is not null && !info.Grouped ? Strings.Review_KindReply
         : proof == ProofMarkKind.ReplaceText ? Strings.Review_KindReplaceText
@@ -303,7 +307,17 @@ public partial class DocumentTab
         SignaturesRail.Click += (_, _) => TogglePane(NavPaneKind.Signatures);
         CommentsRail.Visibility = AttachmentsRailHost.Visibility = Session.IsPdf ? Visibility.Visible : Visibility.Collapsed;
 
-        CommentFilter.TextChanged += (_, _) => RefreshCommentList();
+        // Typing in the filter: the list is filtered 250 ms after the last key, not on every key.
+        _commentFilterDelay.Tick += (_, _) =>
+        {
+            _commentFilterDelay.Stop();
+            ApplyCommentFilter();
+        };
+        CommentFilter.TextChanged += (_, _) =>
+        {
+            _commentFilterDelay.Stop();
+            _commentFilterDelay.Start();
+        };
         CommentList.SelectionChanged += (_, _) =>
         {
             var sel = CommentList.SelectedItem as CommentItem;
@@ -641,7 +655,11 @@ public partial class DocumentTab
     // ───────────────────────────── Comments ─────────────────────────────
 
     private bool _syncingComments;
+    private readonly System.Windows.Threading.DispatcherTimer _commentFilterDelay = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private ListCollectionView? _commentView; // _commentItems grouped by page, filtered by CommentFilter (FilterComment)
+    private string _commentQuery = "";
 
+    /// <summary>The comments were read again: their items and the grouped view, the filter applied as it stands.</summary>
     private void RefreshCommentList()
     {
         var all = _annotations.Where(a => !a.IsInkvoltPdfStamp).ToDictionary(a => a.Id);
@@ -661,20 +679,42 @@ public partial class DocumentTab
             Add(a, 0, seen);
         _commentItems = items;
 
-        var q = CommentFilter.Text.Trim();
-        var shown = q.Length == 0 ? items : items.Where(c => $"{c.Title} {c.Info.Author} {c.Contents}".Contains(q, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        _commentFilterDelay.Stop(); // the filter as it stands is applied here
+        _commentQuery = CommentFilter.Text.Trim();
         var selectedId = (CommentList.SelectedItem as CommentItem)?.Info.Id;
-        var view = new ListCollectionView(shown);
+        var view = new ListCollectionView(items) { Filter = FilterComment };
         view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(CommentItem.PageHeader)));
+        _commentView = view;
         _syncingComments = true;
         CommentList.ItemsSource = view;
-        if (selectedId is not null && shown.FirstOrDefault(c => c.Info.Id == selectedId) is { } again) CommentList.SelectedItem = again;
+        if (selectedId is not null && items.FirstOrDefault(c => c.Info.Id == selectedId) is { } again && view.Contains(again)) CommentList.SelectedItem = again;
         _syncingComments = false;
-        CommentsEmpty.Text = items.Count == 0
-            ? Strings.Review_NoComments
-            : shown.Count == 0 ? Strings.Review_NoCommentsMatch : "";
-        CommentsEmpty.Visibility = CommentsEmpty.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowCommentsEmpty();
         UpdatePaneDetail();
+    }
+
+    private bool FilterComment(object item) =>
+        _commentQuery.Length == 0 || item is CommentItem c && c.FilterText.Contains(_commentQuery, StringComparison.CurrentCultureIgnoreCase);
+
+    /// <summary>The filter's text changed (after the pause): the same items, filtered again (the selection stays when it still shows).</summary>
+    private void ApplyCommentFilter()
+    {
+        var q = CommentFilter.Text.Trim();
+        if (_commentView is not { } view || q == _commentQuery) return;
+        UiCounters.CommentFilter++;
+        _commentQuery = q;
+        _syncingComments = true;
+        view.Refresh();
+        _syncingComments = false;
+        ShowCommentsEmpty();
+    }
+
+    private void ShowCommentsEmpty()
+    {
+        CommentsEmpty.Text = _commentItems.Count == 0
+            ? Strings.Review_NoComments
+            : CommentList.Items.IsEmpty ? Strings.Review_NoCommentsMatch : "";
+        CommentsEmpty.Visibility = CommentsEmpty.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>True when the Comments pane lists a comment for Next Comment and Previous Comment to go to.</summary>
@@ -1334,7 +1374,7 @@ public partial class DocumentTab
             : Loc.Format(pages == 1 ? Strings.Review_RedactBarOnePage : Strings.Review_RedactBarManyPages, marks.Count, pages);
         RedactApply.IsEnabled = RedactClear.IsEnabled = marks.Count > 0;
         RedactHitsButton.Visibility = HighlightHitsButton.Visibility = _results.Count > 0 && Session.IsPdf ? Visibility.Visible : Visibility.Collapsed;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        RaiseState();
     }
 
     /// <summary>

@@ -64,7 +64,9 @@ namespace InkvoltPdf.App;
 /// (run a step while the next one is blocked in a modal) <c>· copyfile src dst</c> (another program writes a file)
 /// <c>· closedialog</c> (close the topmost dialog) <c>· dialogbutton Text</c> (press its button with that text) <c>· dialogshot out.png</c> (snapshot it) <c>· theme dark|light</c> (the app's Toggle Dark Mode) <c>· highcontrast on|off|system</c> (Fluent's high-contrast resources on the window, no bar colors, and the page view's
 /// high-contrast palette) <c>· size W H</c> (resize the window) <c>· barstate</c> (the command bar: labels or icons, shown, overflow, and each shown child's width in the bar's room) <c>· barorder Id,-Id,…|default</c> (the bar arranged as Customize Command Bar… keeps it; "-" hidden) <c>· barclick Id[ main]|More</c> (press a bar button: a group drops its menu, "Id main" runs its main job) <c>· menushot out.png</c> (a shot with the open menus) <c>· shellopen off|on</c> (what would open in another app, a converted .docx or a folder, is only logged) <c>· explorer word a.pdf|b.pdf [nowindow] [each]</c> (Explorer's Convert to Word, as a forwarded --convert-to launch; nowindow: as if the app weren't open) <c>· explorerwait</c> (until those conversions end, then each outcome) <c>· iconcolors</c> (the open menus' colored icons as drawn, against their resource colors) <c>· bounds Name</c> (a named element's position and visibility) <c>· textscale 1.5|system</c> (as if Windows' Text size were set) <c>· a11yaudit</c> (every visible
-/// window's controls without an accessible name or under 24 × 24, logged). Results and errors go to <c>steps.txt.log</c> (rewritten after every step). Debug builds
+/// window's controls without an accessible name or under 24 × 24, logged). UI-thread checks: <c>stallmon on|off [label]</c>
+/// (waits over 50 ms on the UI thread between on and off) <c>· uicounts [reset]</c> (UiCounters) <c>· wheelzoom n in|out [ms]</c>
+/// (Ctrl+wheel notches; the page point under the mouse before and after) <c>· focusname Name</c> (then <c>keys</c> types there). Results and errors go to <c>steps.txt.log</c> (rewritten after every step). Debug builds
 /// only, or any build with INKVOLTPDF_DEVSCRIPT=1.
 /// </summary>
 internal static partial class DevScript
@@ -213,6 +215,95 @@ internal static partial class DevScript
                $"frames with a blank page {blankFrames} of {frames}; blank pages 200 ms after the stop: {blankAfter}; page {v.CurrentPage + 1} of {v.PageCount}; document ready after {opened} ms";
     }
 
+    private static Thread? _stallThread;
+    private static volatile bool _stallStop;
+    private static readonly List<double> Stalls = [];
+    private static int _stallSamples;
+    private static double _stallMax;
+
+    /// <summary>
+    /// <c>stallmon on|off [label]</c>: a thread asks the UI thread for an empty Input-priority call every 5 ms and times the
+    /// wait; "off" logs how many waits went over 50 ms (the UI thread was blocked), the longest, and the samples taken.
+    /// </summary>
+    private static string StallMonitor(string arg)
+    {
+        var a = arg.Split(' ', 2);
+        if (a[0] == "on")
+        {
+            lock (Stalls) { Stalls.Clear(); _stallSamples = 0; _stallMax = 0; }
+            if (_stallThread is not null) return "stallmon: already on";
+            _stallStop = false;
+            var disp = Application.Current.Dispatcher;
+            _stallThread = new Thread(() =>
+            {
+                while (!_stallStop)
+                {
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    try { disp.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Input); }
+                    catch (TaskCanceledException) { return; }
+                    var ms = sw.Elapsed.TotalMilliseconds;
+                    lock (Stalls)
+                    {
+                        _stallSamples++;
+                        _stallMax = Math.Max(_stallMax, ms);
+                        if (ms > 50) Stalls.Add(ms);
+                    }
+                    Thread.Sleep(5);
+                }
+            }) { IsBackground = true, Name = "stallmon" };
+            _stallThread.Start();
+            return "stallmon: on";
+        }
+        _stallStop = true;
+        _stallThread?.Join(1000);
+        _stallThread = null;
+        lock (Stalls)
+            return $"stallmon {(a.Length > 1 ? a[1] : "")}: {Stalls.Count} waits over 50 ms, longest {(Stalls.Count > 0 ? Stalls.Max() : 0):0} ms " +
+                   $"[{string.Join(", ", Stalls.Select(s => s.ToString("0")))}] of {_stallSamples} samples, longest wait {_stallMax:0} ms";
+    }
+
+    /// <summary>
+    /// <c>wheelzoom n in|out [ms]</c>: <c>n</c> Ctrl+wheel notches <c>ms</c> (8; 0: all queued at once; -1: all in one dispatcher
+    /// operation, as a touchpad's messages handled before the next frame) apart, each handled as
+    /// an input event at a point left of the view's center (posted WM_MOUSEWHEEL never reaches an off-screen window), then
+    /// logs the zoom and the page point under that point before and after (it should stay put).
+    /// </summary>
+    private static async Task<string> WheelZoom(MainWindow window, PageViewer v, string arg)
+    {
+        var a = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var n = int.Parse(a[0]);
+        var delta = a.Length > 1 && a[1] == "out" ? -120 : 120;
+        var gap = a.Length > 2 ? int.Parse(a[2]) : 8;
+        var center = new Point(v.ViewportWidth / 2 - 40, v.ViewportHeight / 3);
+        var before = v.DevPagePointAt(center);
+        var zoom0 = v.Zoom;
+        var queued = new List<Task>();
+        if (gap < 0) queued.Add(v.Dispatcher.InvokeAsync(() => { for (var i = 0; i < n; i++) v.WheelZoom(delta, center); }, System.Windows.Threading.DispatcherPriority.Input).Task);
+        for (var i = 0; i < n && gap >= 0; i++)
+        {
+            queued.Add(v.Dispatcher.InvokeAsync(() => v.WheelZoom(delta, center), System.Windows.Threading.DispatcherPriority.Input).Task);
+            if (gap > 0) await Task.Delay(gap);
+        }
+        await Task.WhenAll(queued);
+        await NextFrame(); // the zoom is applied as a frame starts
+        await Settled();
+        var after = v.DevPagePointAt(center);
+        return $"wheelzoom: {zoom0 * 100:0}% -> {v.Zoom * 100:0}%; under the mouse p{before.Page + 1} {before.X:0.0},{before.Y:0.0} -> p{after.Page + 1} {after.X:0.0},{after.Y:0.0}";
+    }
+
+    private static Task NextFrame()
+    {
+        var done = new TaskCompletionSource();
+        EventHandler? onFrame = null;
+        onFrame = (_, _) =>
+        {
+            CompositionTarget.Rendering -= onFrame;
+            done.TrySetResult();
+        };
+        CompositionTarget.Rendering += onFrame;
+        return Task.WhenAny(done.Task, Task.Delay(1000));
+    }
+
     private static Core.DesignFieldKind? DesignKindOf(string name) => name.ToLowerInvariant() switch
     {
         "text" => Core.DesignFieldKind.Text,
@@ -281,6 +372,48 @@ internal static partial class DevScript
             case "scroll": tab!.ActiveView.ScrollToVerticalOffset(tab.ActiveView.VerticalOffset + double.Parse(arg)); break;
             case "scrollbench": log.Add(await ScrollBench(window, arg)); break;
             case "findworkers": log.Add(FindWorkersCheck(tab!, arg)); break;
+            case "stallmon": log.Add(StallMonitor(arg)); break;
+            case "uicounts":
+                // uicounts [reset]: how often the UI-thread fan-out ran since the last reset (UiCounters)
+                await Settled();
+                log.Add($"uicounts: {UiCounters.Summary()}");
+                if (arg == "reset") UiCounters.Reset();
+                break;
+            case "wheelzoom": log.Add(await WheelZoom(window, v!, arg)); break;
+            case "rows":
+                // rows Name: a named list's items and the rows made for them (a virtualizing list makes about a screenful)
+                if ((tab?.FindName(arg) ?? window.FindName(arg)) is System.Windows.Controls.ItemsControl list)
+                    log.Add($"rows {arg}: {list.Items.Count} items, {Descendants<System.Windows.Controls.Control>(list).Count(c => list.ItemContainerGenerator.ItemFromContainer(c) != DependencyProperty.UnsetValue)} rows made");
+                else log.Add($"rows {arg}: no such list");
+                break;
+            case "cmdstate":
+            {
+                // cmdstate Undo,PrevPage,…: whether the buttons on screen for those commands show enabled (their cached state,
+                // what the window last asked), and named controls' IsEnabled/IsChecked (cmdstate name:RedactTextMenu)
+                await Settled();
+                var parts = new List<string>();
+                foreach (var name in arg.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (name.StartsWith("name:", StringComparison.Ordinal))
+                    {
+                        var el = (tab?.FindName(name[5..]) ?? window.FindName(name[5..])) as UIElement;
+                        var check = el is System.Windows.Controls.MenuItem mi ? mi.IsChecked : (el as System.Windows.Controls.Primitives.ToggleButton)?.IsChecked;
+                        parts.Add($"{name[5..]}={(el is null ? "missing" : (el.IsEnabled ? "on" : "off") + (check is { } c ? c ? "+checked" : "" : ""))}");
+                        continue;
+                    }
+                    var command = typeof(Cmd).GetField(name)?.GetValue(null) as System.Windows.Input.ICommand;
+                    var buttons = Descendants<System.Windows.Controls.Primitives.ButtonBase>(window).Where(b => b.IsVisible && ReferenceEquals(b.Command, command)).ToList();
+                    parts.Add($"{name}={(buttons.Count == 0 ? "none" : string.Join("/", buttons.Select(b => b.IsEnabled ? "on" : "off")))}");
+                }
+                log.Add($"cmdstate: {string.Join(" ", parts)}");
+                break;
+            }
+            case "focusname":
+                // focusname Name: keyboard focus to a named element of the tab or window (then keys types into it)
+                if ((tab?.FindName(arg) ?? window.FindName(arg)) is System.Windows.IInputElement named) System.Windows.Input.Keyboard.Focus(named);
+                await Settled();
+                log.Add($"focusname {arg}: {System.Windows.Input.Keyboard.FocusedElement?.GetType().Name ?? "(none)"}");
+                break;
             case "copytext": log.Add($"selected text: {v!.GetSelectedText().Length} chars: {Trunc(v.GetSelectedText())}"); break;
             case "state": log.Add($"page={v!.CurrentPage + 1}/{v.PageCount} zoom={v.Zoom:P0} mode={v.ZoomMode} layout={v.Layout} rotation={v.ViewRotation} dirty={tab!.Session.IsDirty} undo={tab.Session.UndoLabel ?? "-"} redo={tab.Session.RedoLabel ?? "-"} selected={string.Join(',', tab.SelectedPages.Select(p => p + 1))} {v.Diagnostics}"); break;
             case "log": log.Add(arg); break;
@@ -425,7 +558,13 @@ internal static partial class DevScript
                 break;
             case "commentfilter":
                 if (tab!.FindName("CommentFilter") is System.Windows.Controls.TextBox cf) cf.Text = arg;
-                log.Add($"comments shown: {(tab.FindName("CommentList") as System.Windows.Controls.ListBox)?.Items.Count}");
+                await Task.Delay(300); // the list is filtered 250 ms after the text changes
+                await Settled();
+                {
+                    var commentList = tab.FindName("CommentList") as System.Windows.Controls.ListBox;
+                    // made: the item rows that exist (the list virtualizes: about a screenful, not every comment)
+                    log.Add($"comments shown: {commentList?.Items.Count}, rows made: {(commentList is null ? 0 : Descendants<System.Windows.Controls.ListBoxItem>(commentList).Count())}");
+                }
                 break;
             case "pane":
                 tab!.ShowReviewPane(Enum.Parse<ReviewPane>(arg, true));
@@ -2020,7 +2159,7 @@ internal static partial class DevScript
         log.Add($"mouse {a[0]} at client {lp & 0xFFFF},{lp >> 16}");
     }
 
-    /// <summary><c>drag page x1 y1 x2 y2</c>: left button down at the first point, moves in steps, up at the second.</summary>
+    /// <summary><c>drag page x1 y1 x2 y2 [steps] [ms]</c>: left button down at the first point, moves in steps (8, 30 ms apart), up at the second.</summary>
     private static async Task Drag(Window window, PageViewer v, string arg)
     {
         var a = arg.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -2030,11 +2169,13 @@ internal static partial class DevScript
         SetCapture(hwnd);
         await ButtonDown(hwnd, ClientPoint(window, v, page, x1, y1), right: false);
         nint last = 0;
-        for (var i = 1; i <= 8; i++)
+        var steps = a.Length > 5 ? int.Parse(a[5]) : 8;
+        var pause = a.Length > 6 ? int.Parse(a[6]) : 30;
+        for (var i = 1; i <= steps; i++)
         {
-            last = ClientPoint(window, v, page, x1 + (x2 - x1) * i / 8, y1 + (y2 - y1) * i / 8);
+            last = ClientPoint(window, v, page, x1 + (x2 - x1) * i / steps, y1 + (y2 - y1) * i / steps);
             PostMessageW(hwnd, 0x0200, MouseHeld(), last);
-            await Task.Delay(30);
+            await Task.Delay(pause);
         }
         await ButtonUp(hwnd, last, right: false);
         if (System.Windows.Input.Mouse.Captured is null) ReleaseCapture();
