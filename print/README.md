@@ -140,6 +140,8 @@ dotnet publish src/InkvoltPrint.App -p:PublishProfile=win-arm64   # or win-x64
 
 `--dialog report --record` records the printer shown first (demo: a made-up printer, into a temp folder), and shows the result in the dialog.
 
+Speed (dev aid, `DevPerf`): `--demo --tray --perf report.txt --perf-pages 24` writes the time to the first window drawn, processor time, private bytes, working set and the collector's committed memory at 5, 30 and 60 s, the UI thread's blocks over 16, 50 and 100 ms (a heartbeat asks it for a turn every 4 ms), then the same while the Scan tab scans 24 pages, and processor time and memory after two minutes in the notification area, then exits; `--perf-quiet` leaves the heartbeat out. Run the build before and after a change in turn, a few times each, and compare medians (the 1.12.0 numbers: `print/packaging/README.md`, Build).
+
 Job alerts' dev aids: `--demo --tray --simulate-jobs` (the made-up stuck jobs through the rules; with `--snapshot x.png --tray-shot alert`, the toasts as their XML says) and `--open-queue n` (as if a job's notification for the n-th printer was clicked).
 
 Dev aid: `InkvoltPrint.exe --snapshot out.png --tab Scan` renders the window to a PNG after connecting, then exits
