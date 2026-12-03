@@ -21,6 +21,7 @@ internal static class UiCounters
     public static int MarkPaint;      // the selection layer painted (selection, caret, snapshot box)
     public static int CommentFilter;  // the Comments pane filtered its list again
     public static double RelayoutMs, RelayoutMaxMs; // time in PageViewer.Relayout (its forced layout pass included)
+    public static double EditorLayoutMs, EditorLayoutMaxMs; // laying out a form field's editor as it opens
 
     /// <summary>Adds the time since <paramref name="started"/> (Stopwatch.GetTimestamp) to a total and a longest.</summary>
     public static void Took(long started, ref double total, ref double longest)
@@ -33,12 +34,12 @@ internal static class UiCounters
     public static string Summary() =>
         $"stateRaised={StateRaised} viewRaised={ViewRaised} stateShown={StateShown} viewShown={ViewShown} fullUi={FullUi} viewUi={ViewUi} " +
         $"requery={Requery} relabel={Relabel} thumbScroll={ThumbScroll} relayout={Relayout} layoutForced={LayoutForced} " +
-        $"pagePaint={PagePaint} markPaint={MarkPaint} commentFilter={CommentFilter} relayoutMs={RelayoutMs:0.0} (longest {RelayoutMaxMs:0.0})";
+        $"pagePaint={PagePaint} markPaint={MarkPaint} commentFilter={CommentFilter} relayoutMs={RelayoutMs:0.0} (longest {RelayoutMaxMs:0.0}) editorLayoutMs={EditorLayoutMs:0.0} (longest {EditorLayoutMaxMs:0.0})";
 
     public static void Reset()
     {
         StateRaised = ViewRaised = StateShown = ViewShown = FullUi = ViewUi = Requery = Relabel = ThumbScroll = Relayout =
             LayoutForced = PagePaint = MarkPaint = CommentFilter = 0;
-        RelayoutMs = RelayoutMaxMs = 0;
+        RelayoutMs = RelayoutMaxMs = EditorLayoutMs = EditorLayoutMaxMs = 0;
     }
 }

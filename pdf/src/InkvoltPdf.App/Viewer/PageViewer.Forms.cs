@@ -616,10 +616,12 @@ public sealed partial class PageViewer
         PositionEditor();
         if (widget is not null) RaiseAction(widget, FormTrigger.Focus);
         // At once: keys typed right after the click may already be queued while the window is held up, and they belong to this
-        // field. Again once it is laid out and shown, for an editor that couldn't take the focus yet.
-        UiCounters.LayoutForced++;
-        _overlay.UpdateLayout();
-        if (ReferenceEquals(_editor, editor)) FocusEditor(editor); // laying out may have closed it
+        // field. Again once it is laid out and shown, for an editor that couldn't take the focus yet. Only the editor is
+        // measured for that (its template applied, a list's options made, as the canvas measures it), not the whole window.
+        var laidOut = System.Diagnostics.Stopwatch.GetTimestamp();
+        editor.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        UiCounters.Took(laidOut, ref UiCounters.EditorLayoutMs, ref UiCounters.EditorLayoutMaxMs);
+        if (ReferenceEquals(_editor, editor)) FocusEditor(editor);
         editor.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
         {
             if (ReferenceEquals(_editor, editor) && !editor.IsKeyboardFocusWithin) FocusEditor(editor);
