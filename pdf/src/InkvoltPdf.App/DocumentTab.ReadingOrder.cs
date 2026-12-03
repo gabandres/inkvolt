@@ -114,7 +114,7 @@ public partial class DocumentTab
         };
         Viewer.CurrentPageChanged += (_, _) =>
         {
-            if (_pane == NavPaneKind.ReadingOrder && _tagPlan is not null) FillReadingOrder();
+            if (_pane == NavPaneKind.ReadingOrder && _tagPlan is not null) QueueReadingOrderFill();
         };
         Session.ContentChanged += (_, _) =>
         {
@@ -174,9 +174,28 @@ public partial class DocumentTab
     }
 
     /// <summary>The list for the current page, the boxes on every page, the summary and the buttons (<see cref="ReadingOrderPane.State"/>).</summary>
+    private bool _roFillQueued;
+
+    /// <summary>
+    /// The page changed: the list shows its pieces once this dispatcher pass is done, not inside the page turn (whose
+    /// layout pass would lay the list out for each page it passes) and once however many times the page changes.
+    /// </summary>
+    private void QueueReadingOrderFill()
+    {
+        if (_roFillQueued) return;
+        _roFillQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Normal, () =>
+        {
+            if (!_roFillQueued) return; // filled meanwhile
+            _roFillQueued = false;
+            if (!_disposed && _pane == NavPaneKind.ReadingOrder && _tagPlan is not null) FillReadingOrder();
+        });
+    }
+
     private void FillReadingOrder(int? select = null, bool keepFigureEditor = false)
     {
         if (_tagPlan is not { } plan) return;
+        _roFillQueued = false; // this is the fill a page change queued
         var stale = !ReferenceEquals(Session.Data, _tagPlanFor);
         var selected = select ?? _roSelect ?? (RoList.SelectedItem as ReadingOrderItem)?.Index;
         var s = ReadingOrderPane.State(plan, Viewer.CurrentPage, selected, stale, _tagPlanWritten);
@@ -265,8 +284,7 @@ public partial class DocumentTab
         _roSelect = moved.Index;
         if (Viewer.CurrentPage != moved.Page) Viewer.GoToPage(moved.Page);
         FillReadingOrder(select: moved.Index);
-        FocusSelectedPiece();
-        AiActions.Announce(RoList, ReadingOrderPane.ReadWith(moved.Page, (RoList.SelectedItem as ReadingOrderItem)?.Number));
+        FocusSelectedPiece(ReadingOrderPane.ReadWith(moved.Page, (RoList.SelectedItem as ReadingOrderItem)?.Number));
     }
 
     /// <summary>Shows the page before (-1) or after (1) in the list (keyboard: Page Up/Down), its first piece selected.</summary>
@@ -276,18 +294,29 @@ public partial class DocumentTab
         _roSelect = ReadingOrderPane.FirstPiece(plan, page);
         Viewer.GoToPage(page);
         FillReadingOrder();
-        FocusSelectedPiece();
-        AiActions.Announce(RoList, ReadingOrderPane.PagePieces(RoList.Items.Count, page));
+        FocusSelectedPiece(ReadingOrderPane.PagePieces(RoList.Items.Count, page));
     }
 
-    /// <summary>Keyboard focus on the selected piece in the list (its row, so arrows and Alt+arrows go on from there).</summary>
-    private void FocusSelectedPiece()
+    private int _roFocus; // the latest FocusSelectedPiece: an earlier one still waiting gives way
+
+    /// <summary>
+    /// Keyboard focus on the selected piece in the list (its row, so arrows and Alt+arrows go on from there), then
+    /// <paramref name="announce"/> said. The row exists once the list is laid out: the focus moves in the dispatcher's
+    /// Loaded pass, after the frame's layout and before the next key, rather than laying out the whole window now; the
+    /// announcement follows the focus change so the change doesn't cut it off.
+    /// </summary>
+    private void FocusSelectedPiece(string? announce = null)
     {
         if (RoList.SelectedItem is null && RoList.Items.Count > 0) RoList.SelectedIndex = 0;
-        UiCounters.LayoutForced++;
-        RoList.UpdateLayout();
-        if (RoList.SelectedItem is not null && RoList.ItemContainerGenerator.ContainerFromItem(RoList.SelectedItem) is ListBoxItem c) c.Focus();
-        else RoList.Focus();
+        if (RoList.SelectedItem is { } selected) RoList.ScrollIntoView(selected);
+        var ticket = ++_roFocus;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        {
+            if (ticket != _roFocus || _disposed) return;
+            if (RoList.SelectedItem is not null && RoList.ItemContainerGenerator.ContainerFromItem(RoList.SelectedItem) is ListBoxItem c) c.Focus();
+            else RoList.Focus();
+            if (announce is not null) AiActions.Announce(RoList, announce);
+        });
     }
 
     /// <summary>Whether <paramref name="edit"/> may run: the panel's fixes are Pro (<see cref="ReadingOrderPane.IsFix"/>, the Pro window asks); looking at it and its alternate text stays free.</summary>
