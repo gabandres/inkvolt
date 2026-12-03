@@ -142,6 +142,7 @@ public sealed partial class DocumentSession
     private async Task<EditResult> RunEdit(EditRequest request, IEditPrompts prompts)
     {
         var label = request.Label;
+        PdfEngine? engine = null; // the result's, opened on the edit's worker; disposed unless committed
         try
         {
             var data = Data;
@@ -158,7 +159,13 @@ public sealed partial class DocumentSession
                 try
                 {
                     var (allowRewrite, open, drop, pw) = (rewrite, openPassword, dropOpenPassword, password);
-                    (result, report) = await Task.Run(() => KeptProtection.Run(open, drop, () => SignedEdits.Run(() => request.Edit(data, pw), allowRewrite)));
+                    // The engine on the result is opened (its page sizes read) on the same worker: the UI thread only swaps it in.
+                    var enginePassword = request.NewPasswords is { } given ? given.Password : pw;
+                    (result, report, engine) = await Task.Run(() =>
+                    {
+                        var (edited, said) = KeptProtection.Run(open, drop, () => SignedEdits.Run(() => request.Edit(data, pw), allowRewrite));
+                        return (edited, said, ReferenceEquals(edited, data) ? null : PdfEngine.Open(edited, FileType, enginePassword));
+                    });
                     break;
                 }
                 catch (OpenPasswordUnknownException) when (!_disposed)
@@ -202,9 +209,11 @@ public sealed partial class DocumentSession
                 if (broken.Count > 0 && !prompts.ConfirmBreakingEdit(label, broken)) return new(EditOutcome.Declined);
             }
             var change = request.ContentOnly ? ContentChange.ContentOnlyEdit : ContentChange.Edit;
+            var committed = engine;
+            engine = null; // the session's from here on
             var id = request.NewPasswords is { } np
-                ? Commit(result, label, np.Password, np.OpenPassword, change)
-                : Commit(result, label, Password, dropOpenPassword ? null : OpenPassword, change);
+                ? Commit(result, label, np.Password, np.OpenPassword, change, committed)
+                : Commit(result, label, Password, dropOpenPassword ? null : OpenPassword, change, committed);
             return new(EditOutcome.Done, id, report.RemovedItemKept);
         }
         catch (OperationCanceledException)
@@ -214,6 +223,10 @@ public sealed partial class DocumentSession
         catch (Exception ex) // the caller reports it; never lose it
         {
             return new(EditOutcome.Failed, Error: ex);
+        }
+        finally
+        {
+            engine?.Dispose(); // opened for an edit that wasn't committed
         }
     }
 }

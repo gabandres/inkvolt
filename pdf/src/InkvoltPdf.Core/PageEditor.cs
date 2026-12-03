@@ -317,13 +317,19 @@ public static partial class PageEditor
     /// <exception cref="SignaturesWouldBreakException">A signed document whose edit can't be appended (see <see cref="SignedEdits"/>).</exception>
     private static byte[] Save(PdfDocument doc, XDocument? xmp = null, bool rewrite = false)
     {
-        if (!rewrite && Incremental.Save(doc, xmp) is { } appended) return appended;
-        doc.Options.CompressContentStreams = true;
-        doc.Options.NoCompression = false;
-        KeptProtection.Reapply(doc);
-        using var ms = new MemoryStream();
-        doc.Save(ms, closeStream: false);
-        return Xmp.Patch(ms, doc.Info, xmp);
+        var saved = !rewrite && Incremental.Save(doc, xmp) is { } appended ? appended : Rewrite(doc, xmp);
+        PdfShapeGuard.MarkKnown(saved); // from a document that was read, as PdfObj.Save's: the next edit needn't look again
+        return saved;
+
+        static byte[] Rewrite(PdfDocument doc, XDocument? xmp)
+        {
+            doc.Options.CompressContentStreams = true;
+            doc.Options.NoCompression = false;
+            KeptProtection.Reapply(doc);
+            using var ms = new MemoryStream();
+            doc.Save(ms, closeStream: false);
+            return Xmp.Patch(ms, doc.Info, xmp);
+        }
     }
 }
 

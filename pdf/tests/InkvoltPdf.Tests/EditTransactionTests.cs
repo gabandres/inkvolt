@@ -93,6 +93,38 @@ public class EditTransactionTests
     }
 
     [Fact]
+    public async Task UndoAndRedoOpenTheStepsEngineOffTheCallingThreadAndWaitForAnEditInFlight()
+    {
+        using var session = DocumentSession.FromBytes(TestPdf.Make(2), "t.pdf");
+        var prompts = new ScriptedPrompts();
+        var edit = await session.EditAsync(Rotate(), prompts);
+        var changes = new List<ContentChange>();
+        session.ContentChanged += (_, e) => changes.Add(e.Change);
+
+        // An edit still running holds the document: undo and redo do nothing meanwhile.
+        using var gate = new ManualResetEventSlim();
+        var running = session.EditAsync(new EditRequest("Slow", (d, _) =>
+        {
+            gate.Wait();
+            return d;
+        }), prompts);
+        Assert.False(await session.UndoAsync());
+        gate.Set();
+        Assert.Equal(EditOutcome.NoChange, (await running).Outcome);
+
+        Assert.True(await session.UndoAsync());
+        Assert.False(session.IsEditing);
+        Assert.False(Landscape(session));
+        Assert.Equal("Rotate", session.RedoLabel);
+
+        Assert.True(await session.RedoAsync());
+        Assert.True(Landscape(session));
+        Assert.Equal(edit.StepId, session.UndoStepId);
+        Assert.False(await session.RedoAsync()); // nothing left to redo
+        Assert.Equal([ContentChange.Undo, ContentChange.Redo], changes);
+    }
+
+    [Fact]
     public async Task ContentOnlyEditsSaySoAndUnchangedBytesMakeNoStep()
     {
         var form = Core2Pdf.Form(["<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [72 600 472 630] /DA (/Helv 12 Tf 0 g) /P 3 0 R >>"]);

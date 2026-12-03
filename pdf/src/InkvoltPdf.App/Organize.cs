@@ -236,7 +236,17 @@ public static partial class Organize
     {
         if (!await tab.SettleAsync()) return;
         var count = tab.PageView.PageCount;
-        var outline = tab.Session.Engine.GetOutline();
+        var engine = tab.Session.Engine;
+        IReadOnlyList<OutlineNode> outline;
+        try
+        {
+            outline = await Task.Run(engine.GetOutline); // MuPDF reads it on its text instance: never on the UI thread
+        }
+        catch (ObjectDisposedException)
+        {
+            return; // an edit or reload replaced the engine meanwhile
+        }
+        if (tab.IsDisposed || !ReferenceEquals(engine, tab.Session.Engine)) return;
         var dlg = new FormDialog(owner, Strings.Organize_SplitTitle, Strings.Organize_SplitButton, 480);
         var mode = dlg.AddChoice(Strings.Organize_SplitBy, [Strings.Organize_NumberOfPages, Strings.Organize_PageRanges, Strings.Organize_TopBookmarks]);
         var every = dlg.AddText(Strings.Organize_PagesPerFile, "1");

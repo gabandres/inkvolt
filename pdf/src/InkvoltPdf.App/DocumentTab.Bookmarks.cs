@@ -249,7 +249,15 @@ public partial class DocumentTab
         BookmarkTools.IsEnabled = false;
         if (_bookmarks.Count == 0 || !Session.IsPdf)
         {
-            Fill(Session.Engine.GetOutline().Select(FromEngine).ToList(), expanded);
+            // MuPDF's outline is read off the UI thread (it opens the document's text instance); the editable bookmarks
+            // read below win should they arrive first.
+            var engine = Session.Engine;
+            _ = Task.Run(engine.GetOutline).ContinueWith(t =>
+            {
+                if (_disposed || generation != _outlineGeneration || _bookmarksFrom is not null || !ReferenceEquals(engine, Session.Engine)) return;
+                if (t.Exception is not null) return; // the engine was replaced or closed meanwhile
+                Fill(t.Result.Select(FromEngine).ToList(), expanded);
+            }, TaskScheduler.FromCurrentSynchronizationContext());
             if (!Session.IsPdf) return;
         }
 

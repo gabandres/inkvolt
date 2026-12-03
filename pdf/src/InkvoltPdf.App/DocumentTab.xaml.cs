@@ -845,30 +845,27 @@ public partial class DocumentTab : UserControl, IDisposable
         }
     }
 
-    public void Undo()
-    {
-        if (!Session.CanUndo) return;
-        Step(Session.Undo, Session.UndoLabel, Strings.Tab_UndoDone, Strings.Tab_UndoFailed);
-    }
+    public Task Undo() => Session.CanUndo ? Step(Session.UndoAsync, Session.UndoLabel, Strings.Tab_UndoDone, Strings.Tab_UndoFailed) : Task.CompletedTask;
 
-    public void Redo()
-    {
-        if (!Session.CanRedo) return;
-        Step(Session.Redo, Session.RedoLabel, Strings.Tab_RedoDone, Strings.Tab_RedoFailed);
-    }
+    public Task Redo() => Session.CanRedo ? Step(Session.RedoAsync, Session.RedoLabel, Strings.Tab_RedoDone, Strings.Tab_RedoFailed) : Task.CompletedTask;
 
+    /// <summary>
+    /// Undo or redo: the step's engine opens off the UI thread while the tab is held (an edit started meanwhile waits), then
+    /// the content is swapped in.
+    /// </summary>
     /// <param name="done">"Undo: {0}", {0} the step's label.</param>
     /// <param name="failed">"Undo didn't work".</param>
-    private void Step(Action action, string? label, string done, string failed)
+    private async Task Step(Func<Task<bool>> action, string? label, string done, string failed)
     {
+        if (IsBusy || _disposed) return;
+        using var hold = BeginBusy(null);
         try
         {
-            action();
-            Notify(Loc.Format(done, label));
+            if (await action() && !_disposed) Notify(Loc.Format(done, label));
         }
         catch (Exception ex) when (ex is InvalidOperationException or MuPDFCore.MuPDFException)
         {
-            Prompt.Error(Window.GetWindow(this), failed, ex.Message);
+            if (!_disposed) Prompt.Error(Window.GetWindow(this), failed, ex.Message);
         }
     }
 
