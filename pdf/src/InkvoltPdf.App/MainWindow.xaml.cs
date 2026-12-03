@@ -1968,7 +1968,7 @@ public partial class MainWindow : Window
                     if (engine is null || engine.PageCount == 0) continue;
                     var g = engine.GetPage(0);
                     var scale = Math.Min(140 / g.Width, 170 / g.Height) * dpi;
-                    bmp = PageViewer.ToBitmap(engine.Render(0, scale));
+                    bmp = PageViewer.ToBitmap(engine.RenderScreen(0, scale), invert: false);
                 }
                 lock (RecentThumbs) RecentThumbs[item.Path] = (size, written, bmp);
                 _ = Dispatcher.BeginInvoke(() => item.Thumbnail = bmp);

@@ -199,7 +199,7 @@ public partial class OrganizerView : UserControl
         var gen = _generation;
         var scale = item.Width / item.PageWidth * VisualTreeHelper.GetDpi(this).DpiScaleX;
         var invert = _tab.PageView.InvertColors;
-        _scheduler.Enqueue($"o{item.Index}", 900 + item.Index * 1e-6, () => PageViewer.ToBitmap(engine.Render(item.Index, scale), invert), r =>
+        _scheduler.Enqueue($"o{item.Index}", 900 + item.Index * 1e-6, () => PageViewer.ToBitmap(engine.RenderScreen(item.Index, scale), invert), r =>
         {
             if (gen == _generation && r is BitmapSource bmp) item.Image = bmp;
         });

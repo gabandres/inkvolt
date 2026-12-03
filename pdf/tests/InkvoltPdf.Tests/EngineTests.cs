@@ -91,6 +91,37 @@ public class EngineTests
         Assert.Contains(img.Pixels, b => b < 64); // some dark text pixels
     }
 
+    [Theory]
+    [InlineData(0.5, false)] // one piece
+    [InlineData(2.0, false)] // in strips
+    [InlineData(2.0, true)]
+    public void AScreenRenderIsTheRenderIn32BitsAndOpaque(double scale, bool region)
+    {
+        // The view draws 32-bit renders as WPF's premultiplied BGRA: the page must be opaque everywhere, a half-transparent
+        // fill and a picture with a soft mask included (MuPDF's own 32-bit render leaves the paper transparent), and the
+        // same pixels as the 24-bit render.
+        var file = Core2Pdf.Build([
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /ExtGState << /G1 6 0 R >> /XObject << /Im1 7 0 R >> >> >>",
+            Core2Pdf.Stream("BT /F1 18 Tf 72 700 Td (Visit notes) Tj ET q /G1 gs 1 0 0 rg 100 300 300 200 re f Q q 200 0 0 100 300 450 cm /Im1 Do Q"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /Type /ExtGState /ca 0.4 >>",
+            Core2Pdf.Stream("\x00\x80\xff\x40\x40\x40\xff\x00\x00\x00\x00\xff", "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 8 0 R"),
+            Core2Pdf.Stream("\x00\x80\xc0\xff", "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8"),
+        ]);
+        using var engine = PdfEngine.Open(file, InputFileTypes.PDF, null);
+        RectD? area = region ? new RectD(50.3, 250.7, 400.1, 300.9) : null;
+        var bgr = engine.Render(0, scale, area);
+        using var screen = engine.RenderScreen(0, scale, area);
+        Assert.Equal((bgr.Width, bgr.Height), (screen.Width, screen.Height));
+        Assert.Equal(screen.Width * 4, screen.Stride);
+        var px = screen.Span;
+        for (var i = 3; i < px.Length; i += 4) Assert.Equal(255, px[i]);
+        Assert.True(bgr.Pixels.AsSpan().SequenceEqual(screen.ToBgr().Pixels));
+        Assert.Contains(bgr.Pixels, b => b is > 64 and < 192); // the half-transparent red and the picture drew
+    }
+
     [Fact]
     public void RendersRegion()
     {

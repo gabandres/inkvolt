@@ -718,6 +718,21 @@ public sealed class PageCheckTests : IDisposable
     }
 
     [Fact]
+    public void TheChecksPictureIsTheScreenRenderToo()
+    {
+        // The check's 24-bit picture comes over the pipe into the view's 32-bit form: the same pixels, opaque, and the
+        // page isn't drawn here as well.
+        var file = ThreePages(Drawn, "");
+        using var engine = Open(file);
+        using var plain = PdfEngine.Open(file, InputFileTypes.PDF, null);
+        using var screen = engine.RenderScreen(0, 1.5);
+        Assert.Equal(0, engine.LoadedCounts().Render.Lists);
+        var px = screen.Span;
+        for (var i = 3; i < px.Length; i += 4) Assert.Equal(255, px[i]);
+        Assert.Equal(plain.Render(0, 1.5).Pixels, screen.ToBgr().Pixels);
+    }
+
+    [Fact]
     public void APictureOfAnotherSizeThanAskedIsNeverShown()
     {
         // A check process reads an untrusted file: a picture it wasn't asked for is never shown, and the process is ended
