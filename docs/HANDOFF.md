@@ -5,6 +5,25 @@ the Mac machines and where the keys are backed up: `mac/docs/NEW-MAC.md`; what t
 
 ## Current state
 
+- **Inkvolt PDF for Windows 1.21.0, the performance upgrade, Published 2026-12-03** (the owner: "top to bottom, not a
+  patch"; full permission to publish; Mac apps left alone on the owner's word). Trigger: filling a Spanish form froze
+  8-15 s per field (WPF's speller checking Spanish with en-US, walking every error, ~60 MB kept per box). Merged: the
+  edit pipeline rebuilt (DocumentChange + ContentRefresh, DocumentReads one parse per content, engine opened on a worker,
+  touched pages redrawn, checks asked before the swap, FieldValuesShown), spell check (TextLanguage, EditedRanges, own
+  underline layer), UI-thread fan-out coalesced, zoom per frame, comments list virtualized, start-up deferred, recent
+  previews only on screen (OneDrive online-only never opened), ReadyToRun, page pictures once to 32-bit native memory,
+  big files no longer read whole on open (scan.pdf 1.77 GB managed -> ~15 MB). New: `pdf/tools/latency` and ROADMAP 3.8
+  (release step). Its RESULTS: 7 of 26 targets still missed, each with its reason in 3.8.
+  - **The owner's decisions waiting:** 3.8's idle working set (300 MB is out of reach on the GPU path on this laptop,
+    Direct3D 9-on-12 + the Qualcomm driver hold 250-320 MB; proposed under 550 MB); whether the keystroke measure should
+    stop counting WPF's idle timer. Decided: page-check verdicts still never carried across engines (ROADMAP 3.6 rule).
+  - **A person must check:** undo after filling a field repeated on several pages (no value left drawn), thumbnails after
+    two quick edits on different pages, the spelling underline in high contrast and on a turned page, the start page
+    with OneDrive online-only files, the zoom box updating ~150 ms after a zoom, pinch zoom on a touch screen, Narrator
+    in Reading Order and Compare.
+  - Left: stale agent worktrees under `C:/Users/gabri/.t3/worktrees/PdfDesk/` that Windows wouldn't remove while files
+    were open (merged; `git worktree remove` + `git branch -d`), and two measuring worktrees under `.claude/worktrees/`
+    (never merged, delete).
 - **Mac/Windows parity, 2026-11-27/28 (the owner: "on par 100%"; full permission to publish both).** An audit of every
   Windows feature against the Mac apps found 22 gaps PLAN never listed (and 7 the other way); all ported, reviewed and
   merged: Print for Mac's direct printing everywhere with routing (a macOS queue stopped by a failed filter gives way; a
