@@ -337,7 +337,8 @@ public sealed partial class DocumentSession : IDisposable
         _editing = true;
         try
         {
-            var engine = await Task.Run(() => PdfEngine.Open(step.Data, FileType, step.Password));
+            var sizes = step.Change.Has(DocumentParts.PageStructure) ? null : Engine; // the pages kept: their sizes too (each read again as it loads)
+            var engine = await Task.Run(() => PdfEngine.Open(step.Data, FileType, step.Password, sizes));
             if (!_disposed) return engine;
             engine.Dispose();
             return null;

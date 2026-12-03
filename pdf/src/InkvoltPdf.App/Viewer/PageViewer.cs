@@ -334,16 +334,35 @@ public sealed partial class PageViewer : ScrollViewer
             ClearFormState();
             ResetReview();
         }
+        if (_engine is not null) _engine.PageSizeChanged -= OnPageSizeChanged;
         _engine = engine;
+        engine.PageSizeChanged += OnPageSizeChanged;
         _scheduler = scheduler;
         _generation++;
         scheduler.Clear(k => !k.StartsWith('t'));
         HideLinkTip();
-        _stale.Clear();
+        _pendingTiles.Clear();
         if (samePages)
-            foreach (var (page, bmp) in _full) _stale[page] = bmp; // same pages: show the old look until the re-render lands
-        _full.Clear();
-        _detail.Clear();
+        {
+            // The pages the change drew anew show their old look until their new picture lands; the others' pictures are
+            // still theirs (the change didn't touch them: ContentRefresh, held to it by DocumentChangeTests) and stay.
+            var redraw = refresh.Has(DocumentViews.PagePictures);
+            foreach (var (page, bmp) in _full.ToList())
+                if (redraw && refresh.Touches(page))
+                {
+                    _stale[page] = bmp;
+                    _full.Remove(page);
+                }
+            foreach (var page in _detail.Keys.ToList())
+                if (redraw && refresh.Touches(page)) _detail.Remove(page);
+        }
+        else
+        {
+            _stale.Clear();
+            _full.Clear();
+            _detail.Clear();
+        }
+        // Nothing is carried of what the old engine refused: each page not shown is asked of the new one (its check included).
         _failed.Clear();
         _tooSlow.Clear();
         _failedTiles.Clear();
@@ -378,6 +397,25 @@ public sealed partial class PageViewer : ScrollViewer
         SelectionChanged?.Invoke(this, EventArgs.Empty);
         EngineChanged?.Invoke(this, refresh);
     }
+
+    /// <summary>
+    /// A page's size, taken from the engine before an edit that kept the pages, turned out different as the page was
+    /// loaded (<see cref="PdfEngine.PageSizeChanged"/>): the pages are laid out again and that page drawn anew.
+    /// </summary>
+    public event EventHandler? PageSizesChanged;
+
+    private void OnPageSizeChanged(PdfEngine engine, int page) => Dispatcher.BeginInvoke(() =>
+    {
+        if (!ReferenceEquals(engine, _engine)) return;
+        _full.Remove(page);
+        _stale.Remove(page);
+        _detail.Remove(page);
+        _texts.Remove(page);
+        _links.Remove(page);
+        _generation++; // a picture of the old size still coming is dropped
+        Relayout(CaptureAnchor());
+        PageSizesChanged?.Invoke(this, EventArgs.Empty);
+    });
 
     /// <summary>Drops a per-page cache's entries for the pages <paramref name="refresh"/> touches.</summary>
     private static void Forget<T>(Dictionary<int, T> cache, Refresh refresh)

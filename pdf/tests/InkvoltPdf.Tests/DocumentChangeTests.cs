@@ -216,6 +216,41 @@ public class DocumentChangeTests
         Check("delete a field", added, d => new Edited(FormDesign.Delete(d, null, [gone]), DocumentChange.FormFields(null)));
     }
 
+    [Fact]
+    public void SizesTakenFromTheEngineBeforeAreReadAgainAsEachPageLoads()
+    {
+        // An edit that kept the pages opens its engine with the sizes the engine shown knows; should one be wrong (a
+        // declaration that missed a page change), the page's own size replaces it when the page is loaded, and it is said.
+        var data = TestPdf.Make(3);
+        using var before = PdfEngine.Open(data, InputFileTypes.PDF, null);
+        using (var same = PdfEngine.Open(Annotations.AddNote(data, null, 1, 50, 50, "n", "a"), InputFileTypes.PDF, null, before))
+        {
+            Assert.Equal(before.GetPage(1), same.GetPage(1));
+            same.Render(1, 0.2);
+            Assert.Equal(before.GetPage(1), same.GetPage(1));
+        }
+
+        var resized = PageEditor.Rotate(data, null, [2], 90); // the page turned, as an edit that didn't say so would leave it
+        using var wrong = PdfEngine.Open(resized, InputFileTypes.PDF, null, before);
+        var told = new List<int>();
+        using var said = new ManualResetEventSlim();
+        wrong.PageSizeChanged += (_, page) =>
+        {
+            lock (told) told.Add(page);
+            said.Set();
+        };
+        Assert.Equal(before.GetPage(2), wrong.GetPage(2)); // taken as it was
+        wrong.Render(0, 0.2);
+        var picture = wrong.Render(2, 0.2);
+        Assert.True(said.Wait(TimeSpan.FromSeconds(5)));
+        Assert.Equal([2], told);
+        Assert.Equal(before.GetPage(2).Height, wrong.GetPage(2).Width, 3); // its own size now
+        Assert.True(picture.Width > picture.Height); // drawn at it
+        before.Dispose();
+        using var fresh = PdfEngine.Open(data, InputFileTypes.PDF, null, before); // the engine before is gone: every size read here
+        Assert.Equal(612, fresh.GetPage(2).Width, 3);
+    }
+
     // ───────────────────────────── The declarations themselves ─────────────────────────────
 
     [Fact]

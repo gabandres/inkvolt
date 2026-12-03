@@ -120,7 +120,9 @@ public sealed partial class PdfEngine : IDisposable
     public bool IsEncrypted { get; }
 
     /// <param name="reopen">Opens the same document again in another context (for the text instance).</param>
-    private PdfEngine(MuPDFContext ctx, MuPDFDocument doc, bool encrypted, Func<MuPDFContext, MuPDFDocument> reopen, string? password, DocumentSource? source)
+    /// <param name="known">The pages' sizes as another engine read them (see <see cref="Open(byte[], InputFileTypes, string?, PdfEngine?)"/>), or null.</param>
+    private PdfEngine(MuPDFContext ctx, MuPDFDocument doc, bool encrypted, Func<MuPDFContext, MuPDFDocument> reopen, string? password, DocumentSource? source,
+        PageGeometry[]? known = null)
     {
         _source = source;
         _ctx = ctx;
@@ -129,9 +131,18 @@ public sealed partial class PdfEngine : IDisposable
         _reopen = reopen;
         _password = password;
         _loaded = new LoadedPages(doc, LoadedPagesKept);
-        _pages = new PageGeometry[doc.Pages.Count];
-        _pageStrings = new string?[_pages.Length];
-        _pageTexts = new PageText?[_pages.Length];
+        var count = doc.Pages.Count;
+        _pageStrings = new string?[count];
+        _pageTexts = new PageText?[count];
+        if (known is not null && known.Length == count)
+        {
+            // Taken as they were, each read again as its page is first loaded here (VerifySize).
+            _pages = (PageGeometry[])known.Clone();
+            _sizeUnread = new bool[count];
+            Array.Fill(_sizeUnread, true);
+            return;
+        }
+        _pages = new PageGeometry[count];
         // Reading every page's size loads it: one is held at a time. MuPDF loads a page with comments the slower the more
         // pages it holds (250 pages of 40 comments: 120 ms held one by one, 290 to 390 ms held 32 at a time), and the
         // last pages of the document aren't the ones shown first.
@@ -145,11 +156,73 @@ public sealed partial class PdfEngine : IDisposable
         sizing.Clear();
     }
 
+    /// <summary>Pages whose size was taken from another engine and not read here yet (written under _sizeGate); null when every one was read.</summary>
+    private readonly bool[]? _sizeUnread;
+
+    /// <summary>
+    /// A page's size, taken from the engine before an edit (<see cref="Open(byte[], InputFileTypes, string?, PdfEngine?)"/>),
+    /// turned out different when the page was loaded: <see cref="GetPage"/> says the new one from now on. Raised on the
+    /// thread that loaded it (a render's), with the page's index.
+    /// </summary>
+    public event Action<PdfEngine, int>? PageSizeChanged;
+
     /// <exception cref="PasswordRequiredException">The document is encrypted and the password is missing or wrong.</exception>
-    public static PdfEngine Open(byte[] data, InputFileTypes type, string? password)
+    public static PdfEngine Open(byte[] data, InputFileTypes type, string? password) => Open(data, type, password, null);
+
+    /// <summary>
+    /// <see cref="Open(byte[], InputFileTypes, string?)"/> of an edit's result that kept every page's size (no page structure
+    /// change, <see cref="DocumentChange"/>): the sizes <paramref name="sizesFrom"/> knows are taken instead of loading every
+    /// page for its size (a 200-page file loads each). Each page's is still read when the page is first loaded to draw it,
+    /// and one that differs is put right then (<see cref="PageSizeChanged"/>). Null, or another page count: read as usual.
+    /// </summary>
+    /// <exception cref="PasswordRequiredException">The document is encrypted and the password is missing or wrong.</exception>
+    public static PdfEngine Open(byte[] data, InputFileTypes type, string? password, PdfEngine? sizesFrom)
     {
         CheckArchive(type, () => new MemoryStream(data, writable: false));
-        return Open(c => new MuPDFDocument(c, data, type), password, SourceFor(data, null, type, password));
+        return Open(c => new MuPDFDocument(c, data, type), password, SourceFor(data, null, type, password), sizesFrom?.KnownSizes());
+    }
+
+    /// <summary>
+    /// The pages' sizes, for an engine on an edit of the same pages (which reads each again as it loads it, so a size this
+    /// one took from the engine before it and never read is checked there); null once disposed.
+    /// </summary>
+    /// <remarks>Not under _gate: a long render holds it, and the edit's worker shouldn't wait for it.</remarks>
+    private PageGeometry[]? KnownSizes() => _disposed ? null : (PageGeometry[])_pages.Clone();
+
+    /// <summary>
+    /// Under _gate, <paramref name="page"/> loaded: reads its size when it was taken from another engine; one that differs
+    /// replaces it, and <see cref="PageSizeChanged"/> is raised on a pool thread (not under the lock).
+    /// </summary>
+    private void VerifySize(int page) => VerifySize(_doc, page);
+
+    /// <summary><see cref="VerifySize(int)"/> through either instance (the render's under _gate, the text's under _textGate).</summary>
+    private void VerifySize(MuPDFDocument doc, int page)
+    {
+        if (_sizeUnread is not { } unread || !Volatile.Read(ref unread[page])) return;
+        var b = doc.Pages[page].Bounds;
+        var g = new PageGeometry(b.X0, b.Y0, b.Width, b.Height);
+        lock (_sizeGate)
+        {
+            if (!unread[page]) return;
+            unread[page] = false;
+            if (g == _pages[page]) return;
+            _pages[page] = g;
+        }
+        ThreadPool.QueueUserWorkItem(_ => PageSizeChanged?.Invoke(this, page));
+    }
+
+    private readonly Lock _sizeGate = new();
+
+    /// <summary>Reads <paramref name="page"/>'s size if it was taken from another engine (a check process drew the page, so it wasn't loaded here).</summary>
+    private void VerifySizeLoading(int page)
+    {
+        if (_sizeUnread is null) return;
+        lock (_gate)
+        {
+            if (_disposed || !_sizeUnread[page]) return;
+            _loaded.Touch(page);
+            VerifySize(page);
+        }
     }
 
     /// <summary>
@@ -200,7 +273,7 @@ public sealed partial class PdfEngine : IDisposable
     internal static PdfEngine OpenMemory(IntPtr data, long length, InputFileTypes type) =>
         Open(c => new MuPDFDocument(c, data, length, type), null, null);
 
-    private static PdfEngine Open(Func<MuPDFContext, MuPDFDocument> create, string? password, DocumentSource? source)
+    private static PdfEngine Open(Func<MuPDFContext, MuPDFDocument> create, string? password, DocumentSource? source, PageGeometry[]? known = null)
     {
         // MuPDF's resource cache (decoded images, fonts) defaults to 256 MB per document; 128 MB keeps re-renders fast
         // without letting several open tabs balloon.
@@ -215,7 +288,7 @@ public sealed partial class PdfEngine : IDisposable
                 if (string.IsNullOrEmpty(password)) throw new PasswordRequiredException(false);
                 if (!Unlock(doc, password)) throw new PasswordRequiredException(true);
             }
-            return new PdfEngine(ctx, doc, encrypted, c => NewDocument(c, () => create(c)), password, source);
+            return new PdfEngine(ctx, doc, encrypted, c => NewDocument(c, () => create(c)), password, source, known);
         }
         catch
         {
@@ -297,6 +370,7 @@ public sealed partial class PdfEngine : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancel.ThrowIfCancellationRequested();
+            VerifySizeLoading(page);
             return drawn;
         }
         lock (_gate)
@@ -304,6 +378,7 @@ public sealed partial class PdfEngine : IDisposable
             ObjectDisposedException.ThrowIf(_disposed, this);
             cancel.ThrowIfCancellationRequested();
             _loaded.Touch(page);
+            VerifySize(page);
             var g = _pages[page];
             var r = region ?? new RectD(0, 0, g.Width, g.Height);
             var area = new Rectangle(g.OriginX + r.X, g.OriginY + r.Y, g.OriginX + r.Right, g.OriginY + r.Bottom);
@@ -640,6 +715,7 @@ public sealed partial class PdfEngine : IDisposable
     {
         var doc = TextDoc();
         _textLoaded!.Touch(page);
+        VerifySize(doc, page);
         return doc;
     }
 
@@ -1154,6 +1230,7 @@ public sealed partial class PdfEngine : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
             _loaded.Touch(page);
+            VerifySize(page);
             var g = _pages[page];
             var area = new Rectangle(g.OriginX + region.X, g.OriginY + region.Y, g.OriginX + region.Right, g.OriginY + region.Bottom);
             var px = area.Round(scale);

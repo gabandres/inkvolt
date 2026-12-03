@@ -63,6 +63,23 @@ public sealed class ThumbItem(int index, double width, double height, Action<Thu
     /// <summary>The render failed: ask again the next time a list item binds to it (no immediate retry loop).</summary>
     public void MarkFailed() => _requested = false;
 
+    /// <summary>
+    /// The document changed: a page <paramref name="drawnAnew"/> asks for its picture again and shows the old one until the
+    /// new one lands; one without a picture (never shown, or its render cancelled) asks again when a list item binds to it.
+    /// </summary>
+    public void Refresh(bool drawnAnew)
+    {
+        if (_image is null)
+        {
+            _requested = false;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Image))); // a list item showing it asks again
+            return;
+        }
+        if (!drawnAnew) return;
+        _requested = true;
+        request(this);
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
@@ -170,6 +187,7 @@ public partial class DocumentTab : UserControl, IDisposable
 
         Viewer.SetEngine(session.Engine, _scheduler, keepPosition: false);
         _viewsContent = session.ContentKey;
+        Viewer.PageSizesChanged += (_, _) => RebuildThumbs(); // a size taken from before an edit turned out different
         RebuildThumbs();
         LoadOutline();
         RestoreViewState();
@@ -968,7 +986,7 @@ public partial class DocumentTab : UserControl, IDisposable
         // An edit that leaves the pages as they were keeps the open field editor (typing continues).
         Viewer.SetEngine(Session.Engine, _scheduler, keepPosition: true, refresh);
         DropViewEngine(); // made from the old bytes; chosen layers are applied again once the review panes are read
-        RebuildThumbs();
+        RefreshThumbs(refresh);
         // A view read from the content before, which the change left as it was, is the new content's too; one still being
         // read (or never read) is read again.
         var before = _viewsContent;
@@ -988,6 +1006,22 @@ public partial class DocumentTab : UserControl, IDisposable
     }
 
     // ───────────────────────────── Thumbnails ─────────────────────────────
+
+    /// <summary>
+    /// After a change: the thumbnails of the pages it drew anew render again (each keeping its old picture until then);
+    /// the others stay. Pages laid out anew (or another count): built again.
+    /// </summary>
+    private void RefreshThumbs(Refresh refresh)
+    {
+        if (refresh.Has(DocumentViews.PageLayout) || _thumbs.Count != ViewEngine.PageCount)
+        {
+            RebuildThumbs();
+            return;
+        }
+        _thumbGeneration++; // a picture of the content before, still coming, is dropped
+        var redraw = refresh.Has(DocumentViews.PagePictures);
+        foreach (var item in _thumbs) item.Refresh(redraw && refresh.Touches(item.Index));
+    }
 
     private void RebuildThumbs()
     {
@@ -1027,6 +1061,7 @@ public partial class DocumentTab : UserControl, IDisposable
                     return;
                 }
                 item.Image = bmp;
+                _thumbsWithImages.Remove(item); // drawn anew after a change: once in the list
                 // Keep the most recently rendered thumbnails; older ones re-render if scrolled back into view.
                 _thumbsWithImages.AddLast(item);
                 while (_thumbsWithImages.Count > MaxThumbImages)

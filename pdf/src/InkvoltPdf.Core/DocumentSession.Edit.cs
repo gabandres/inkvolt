@@ -200,6 +200,7 @@ public sealed partial class DocumentSession
                     var (allowRewrite, open, drop, pw) = (rewrite, openPassword, dropOpenPassword, password);
                     // The engine on the result is opened (its page sizes read) on the same worker: the UI thread only swaps it in.
                     var enginePassword = request.NewPasswords is { } given ? given.Password : pw;
+                    var current = Engine;
                     var change = DocumentChange.Everything;
                     (result, report, engine) = await Task.Run(() =>
                     {
@@ -209,7 +210,9 @@ public sealed partial class DocumentSession
                             change = run.Change;
                             return run.Data;
                         }, allowRewrite));
-                        return (edited, said, ReferenceEquals(edited, data) ? null : PdfEngine.Open(edited, FileType, enginePassword));
+                        // Pages kept as they were: their sizes are taken from the engine shown, each read again as it loads.
+                        var sizes = change.Has(DocumentParts.PageStructure) ? null : current;
+                        return (edited, said, ReferenceEquals(edited, data) ? null : PdfEngine.Open(edited, FileType, enginePassword, sizes));
                     });
                     // A protection change is one too, whatever the edit said (the passwords that open the result differ).
                     declared = request.NewPasswords is null ? change : change.With(DocumentChange.Of(DocumentParts.Protection, []));
