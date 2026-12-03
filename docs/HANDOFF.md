@@ -5,6 +5,15 @@ the Mac machines and where the keys are backed up: `mac/docs/NEW-MAC.md`; what t
 
 ## Current state
 
+- **Inkvolt Print for Windows 1.12.0, its performance pass, Published 2026-12-03.** Printers and discovery start after
+  the first frame, the notification area relists every 5 min (a device watcher still shows a plugged-in printer at once),
+  Windows-only printers every 30 s while minimized, ReadyToRun, scan pages decoded off the UI thread (at most 4 at once,
+  memory given back after), PageRotate 3x cheaper, the settings file written off the UI thread (`StateFileWriter`),
+  crash-restored scans off the UI thread; review fixes: a start hidden with Windows now looks up network printers'
+  Windows queues, a cancelled save drops pages still waiting. `--demo --perf` measures it (first window 2.10 -> 1.62 s,
+  after a 24-page scan 259 -> 137 MB). **A person must check on a real PC:** network printers' queues after starting
+  hidden with Windows, the 30 s minimized pace, a USB printer plugged in while in the notification area, feeder OCR.
+  Mac apps untouched (the owner's word).
 - **Inkvolt PDF for Windows 1.21.0, the performance upgrade, Published 2026-12-03** (the owner: "top to bottom, not a
   patch"; full permission to publish; Mac apps left alone on the owner's word). Trigger: filling a Spanish form froze
   8-15 s per field (WPF's speller checking Spanish with en-US, walking every error, ~60 MB kept per box). Merged: the
