@@ -937,9 +937,10 @@ public sealed partial class PageViewer : ScrollViewer
     }
 
     /// <summary>
-    /// Base render cap per page: the screen's pixels (a page filling the screen is sharp at once, even on a high-DPI
-    /// display; was twice, which held two screens' worth a page), at least 4 MP. Sharper detail at higher zoom comes from
-    /// tiles of the visible part.
+    /// Base render cap per page: twice the screen's pixels (so a page filling the screen is sharp at once, even on a
+    /// high-DPI display), at least 4 MP. Sharper detail at higher zoom comes from tiles of the visible part. Not the
+    /// screen's pixels alone: a portrait page at fit width is about twice a 16:10 screen, so every page on screen was
+    /// drawn twice (capped, then a sharp tile), and the drawing set's sheets were still blank 200 ms after a scroll.
     /// </summary>
     private long MaxFullPixels
     {
@@ -947,7 +948,7 @@ public sealed partial class PageViewer : ScrollViewer
         {
             var dpi = DpiScale;
             var screen = Math.Max(SystemParameters.PrimaryScreenWidth * SystemParameters.PrimaryScreenHeight, ViewW * ViewH) * dpi * dpi;
-            return Math.Max(MinFullPixels, (long)screen);
+            return Math.Max(MinFullPixels, (long)(2 * screen));
         }
     }
 
