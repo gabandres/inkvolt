@@ -32,14 +32,15 @@ final class WindowHub {
 
     /// Brings `rules` in step with the groups of tabs AppKit shows: tabs closed are removed, new ones added, a tab dragged
     /// to another group (or out into a window of its own) moved there, and the order within each group kept.
-    func sync() {
+    /// `closing`: a window being closed (still on screen as it closes), never added back.
+    func sync(closing: DocumentWindowController? = nil) {
         let used = rules.active.flatMap { rules.tabs(of: $0).first }
         // A window whose document went without windowWillClose reaching here.
         for (key, e) in placed where e.controller.window == nil || e.controller.document == nil { placed[key] = nil }
         // Windows shown without showWindow (macOS's window restoration at launch): counted as they are, not re-tabbed. A
         // window not yet on screen is left to `place`, which showWindow calls before it shows.
         for case let c as DocumentWindowController in NSApp.windows.compactMap(\.windowController)
-        where placed[ObjectIdentifier(c)] == nil && c.document != nil && c.window?.isVisible == true {
+        where c !== closing && placed[ObjectIdentifier(c)] == nil && c.document != nil && c.window?.isVisible == true {
             placed[ObjectIdentifier(c)] = (c, nextTab)
             nextTab += 1
         }
@@ -140,7 +141,7 @@ final class WindowHub {
     func closed(_ controller: DocumentWindowController) {
         guard let gone = placed.removeValue(forKey: ObjectIdentifier(controller)) else { return }
         rules.remove(gone.tab)
-        sync()
+        sync(closing: controller) // the closing window is still visible: not counted again (it held the document until the next window)
     }
 
     /// File › New Window (and the Dock menu's): the start page, and the next document opened gets a window of its own.
