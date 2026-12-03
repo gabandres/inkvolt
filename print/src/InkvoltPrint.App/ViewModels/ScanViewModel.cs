@@ -828,7 +828,8 @@ public sealed partial class ScanViewModel : ObservableObject
             {
                 await foreach (var jpeg in client.ScanAsync(request, _scanCts!.Token))
                 {
-                    var page = new ScanPageViewModel(jpeg, dpi, job.Ocr, job.OcrLanguage) { OneBit = job.OneBit };
+                    // Its thumbnail decoded on a worker: 20-110 ms a page on the UI thread, which held up the review as a feeder's pages came.
+                    var page = await Task.Run(() => new ScanPageViewModel(jpeg, dpi, job.Ocr, job.OcrLanguage) { OneBit = job.OneBit });
                     page.PropertyChanged += PageChanged;
                     Pages.Add(page);
                     added.Add(page);
@@ -1491,17 +1492,15 @@ public sealed partial class ScanViewModel : ObservableObject
 
     /// <summary>
     /// Pages a run of Inkvolt Print left unsaved (it crashed, was ended, or Windows signed out), put back as they were in the
-    /// review: added after any pages here, unsaved.
+    /// review: added after any pages here, unsaved. The pages are made beforehand, on a worker (<c>new ScanPageViewModel(jpeg, kept)</c>).
     /// </summary>
-    public void Restore(IReadOnlyList<(byte[] Jpeg, KeptPage Kept)> pages)
+    public void Restore(IReadOnlyList<ScanPageViewModel> pages)
     {
         CancelCrop();
         CancelPhotos();
         CancelClean();
-        foreach (var (jpeg, kept) in pages)
+        foreach (var page in pages)
         {
-            var page = new ScanPageViewModel(jpeg, kept.Dpi, kept.Ocr, kept.OcrLanguage)
-                { OneBit = kept.OneBit, Edits = kept.Edits, IsSkipped = kept.Skipped, StartsFile = kept.StartsFile, IsAnalysed = true };
             page.PropertyChanged += PageChanged;
             Pages.Add(page);
         }
@@ -2366,12 +2365,72 @@ public sealed partial class ScanPageViewModel : ObservableObject
 {
     private const int ThumbnailWidth = 480;
 
+    /// <summary>
+    /// The pages' checks and OCR run a few at a time: each decodes the whole page (a 300 dpi letter page is 25-35 MB of pixels), and a
+    /// feeder's pages all at once held hundreds of MB at their peak, which the process kept, and slowed the window on a PC with few cores.
+    /// </summary>
+    private static readonly SemaphoreSlim PageWork = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
+
+    /// <summary>
+    /// One of the pages' heavy steps, on a worker, when <see cref="PageWork"/> has room. <paramref name="cancel"/> (a save's) drops it
+    /// while it waits: a cancelled save's pages, queued behind the first few, would each still be decoded whole before the first check.
+    /// </summary>
+    private static async Task<T> PageWorkAsync<T>(Func<Task<T>> work, CancellationToken cancel = default)
+    {
+        Interlocked.Increment(ref _pageWorking);
+        try
+        {
+            await PageWork.WaitAsync(cancel).ConfigureAwait(false);
+            try
+            {
+                return await Task.Run(work, cancel).ConfigureAwait(false);
+            }
+            finally
+            {
+                PageWork.Release();
+            }
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref _pageWorking) == 0) GiveBack.Change(GiveBackAfter, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    private static int _pageWorking;
+
+    private static readonly TimeSpan GiveBackAfter = TimeSpan.FromSeconds(2);
+
+    /// <summary>
+    /// The pages' work done (none for <see cref="GiveBackAfter"/>): one full, compacting collection gives the memory their page-sized
+    /// buffers took back to Windows. Without it the collector kept it for the next scan: 96 MB committed for 18 MB in use after 24
+    /// pages, held as long as the app ran, in the notification area too.
+    /// </summary>
+    private static readonly Timer GiveBack = new(_ =>
+    {
+        if (Volatile.Read(ref _pageWorking) == 0) GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }, null, Timeout.Infinite, Timeout.Infinite);
+
     private readonly bool _ocr;
     private (PageEdits Edits, Task<byte[]> Jpeg)? _jpeg;
     private (PageEdits Edits, Task<IReadOnlyList<OcrWord>?> Words)? _words;
     private CancellationTokenSource _work = new();
 
-    public ScanPageViewModel(byte[] jpeg, int dpi, bool ocr, string? ocrLanguage = null)
+    public ScanPageViewModel(byte[] jpeg, int dpi, bool ocr, string? ocrLanguage = null) : this(jpeg, dpi, ocr, ocrLanguage, PageEdits.None) { }
+
+    /// <summary>
+    /// A page an earlier run left unsaved (<see cref="ScanRecoveryStore"/>), as it was in the review. Made on a worker, before anything
+    /// listens to it: its thumbnail is decoded here, once, with its edits.
+    /// </summary>
+    public ScanPageViewModel(byte[] jpeg, KeptPage kept) : this(jpeg, kept.Dpi, kept.Ocr, kept.OcrLanguage, kept.Edits)
+    {
+        OneBit = kept.OneBit;
+        IsSkipped = kept.Skipped;
+        StartsFile = kept.StartsFile;
+        IsAnalysed = true;
+    }
+
+    /// <param name="edits">The page's edits, its thumbnail drawn with them.</param>
+    private ScanPageViewModel(byte[] jpeg, int dpi, bool ocr, string? ocrLanguage, PageEdits edits)
     {
         Original = jpeg;
         Dpi = dpi;
@@ -2388,8 +2447,26 @@ public sealed partial class ScanPageViewModel : ObservableObject
         {
             _size = (8 * dpi, 11 * dpi); // unreadable header: the save says so later; a letter page for the checks meanwhile
         }
-        Thumbnail = ScanImaging.Render(jpeg, PageEdits.None, ThumbnailWidth);
+        if (edits.IsEmpty)
+        {
+            Thumbnail = ScanImaging.Render(jpeg, PageEdits.None, ThumbnailWidth);
+            return;
+        }
+        _restoring = true; // drawn below, not again by a refresh
+        Edits = edits;
+        _restoring = false;
+        try
+        {
+            Thumbnail = ScanImaging.Render(jpeg, edits, ThumbnailWidth, dpi);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Trace.WriteLine($"Thumbnail failed: {ex.Message}"); // shown as scanned, as a refresh that fails leaves it
+            Thumbnail = ScanImaging.Render(jpeg, PageEdits.None, ThumbnailWidth);
+        }
     }
+
+    private bool _restoring;
 
     public byte[] Original { get; }
     public int Dpi { get; }
@@ -2598,7 +2675,10 @@ public sealed partial class ScanPageViewModel : ObservableObject
 
     private static string Capitalized(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
-    partial void OnEditsChanged(PageEdits value) => _ = RefreshThumbnailAsync(value);
+    partial void OnEditsChanged(PageEdits value)
+    {
+        if (!_restoring) _ = RefreshThumbnailAsync(value);
+    }
 
     /// <summary>The page as saved: the scanner's JPEG, or the edited page encoded once per set of edits.</summary>
     public Task<byte[]> JpegAsync()
@@ -2607,7 +2687,9 @@ public sealed partial class ScanPageViewModel : ObservableObject
         if (edits.IsEmpty) return Task.FromResult(Original);
         if (_jpeg is { } cached && cached.Edits == edits && !cached.Jpeg.IsFaulted && !cached.Jpeg.IsCanceled) return cached.Jpeg;
         var (original, dpi, cancel) = (Original, Dpi, _work.Token);
-        var task = Task.Run(() => ScanImaging.Jpeg(ScanImaging.Render(original, edits, 0, dpi, cancel)), cancel);
+        // A few at a time, as the checks and OCR (PageWork): a whole page decoded, turned and encoded again.
+        var task = cancel.IsCancellationRequested ? Task.FromCanceled<byte[]>(cancel)
+            : PageWorkAsync(() => Task.FromResult(ScanImaging.Jpeg(ScanImaging.Render(original, edits, 0, dpi, cancel))), cancel);
         _jpeg = (edits, task);
         return task;
     }
@@ -2655,7 +2737,7 @@ public sealed partial class ScanPageViewModel : ObservableObject
         {
             if (skipBlank || straighten || split != SplitAt.None || findPhotos || cleanup != PageFilters.None || upright)
             {
-                var (blank, angle, turns, separator, looksBlank, photos, searched, crop) = await Task.Run(() =>
+                var (blank, angle, turns, separator, looksBlank, photos, searched, crop) = await PageWorkAsync(() =>
                 {
                     var image = ScanImaging.Analysis(Original);
                     var ppi = image.Width * (double)Dpi / _size.Width;
@@ -2668,7 +2750,7 @@ public sealed partial class ScanPageViewModel : ObservableObject
                     var (angle, turns) = PageUpright.Orient(image, ppi, straighten, upright, mayStraighten, hasText: page);
                     var searched = cleanup.HasFlag(PageFilters.CropToPaper) && page;
                     var crop = searched ? PaperEdge.Find(image, ppi, angle) : null;
-                    return (isBlank, angle, turns, separator, looksBlank, photos, searched, crop);
+                    return Task.FromResult((isBlank, angle, turns, separator, looksBlank, photos, searched, crop));
                 });
                 LooksBlank = looksBlank;
                 Separator = separator;
@@ -2716,7 +2798,7 @@ public sealed partial class ScanPageViewModel : ObservableObject
         try
         {
             var bytes = await jpeg;
-            return await Task.Run(() => WindowsOcr.RecognizeAsync(bytes, dpi, default, language));
+            return await PageWorkAsync(() => WindowsOcr.RecognizeAsync(bytes, dpi, default, language));
         }
         catch (OperationCanceledException)
         {

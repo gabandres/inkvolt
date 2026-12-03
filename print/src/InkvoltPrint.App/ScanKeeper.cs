@@ -103,23 +103,48 @@ internal sealed class ScanKeeper : IDisposable
     /// </summary>
     private void RestorePending()
     {
-        if (_pending.Count == 0 || ComponentDispatcher.IsThreadModal) return;
-        foreach (var left in _pending.ToList())
+        if (_pending.Count == 0 || _restoring || ComponentDispatcher.IsThreadModal) return;
+        if (_pending.FirstOrDefault(left => Target(left) is not null) is { } next) _ = RestoreAsync(next); // one at a time: the next tick takes the next
+    }
+
+    /// <summary>The printer whose Scan tab takes <paramref name="left"/>'s pages now; null: not yet.</summary>
+    private PrinterViewModel? Target(LeftOverScan left)
+    {
+        var own = _vm.Printers.FirstOrDefault(p => p.Uuid == left.Scan.PrinterId);
+        var target = own ?? (DateTime.UtcNow - _started > WaitForPrinter ? _vm.Printers.FirstOrDefault(p => p.Scan is not null) : null);
+        return target?.Scan is { TakesRestoredPages: true } ? target : null;
+    }
+
+    private bool _restoring;
+
+    /// <summary>
+    /// The pages are read and decoded for their thumbnails on a worker (on the UI thread a feeder's worth held the window up for
+    /// seconds as it started), then put back if a Scan tab still takes them; if none does by then (a scan started meanwhile, a
+    /// dialog opened), a later tick tries again.
+    /// </summary>
+    private async Task RestoreAsync(LeftOverScan left)
+    {
+        _restoring = true;
+        try
         {
-            var own = _vm.Printers.FirstOrDefault(p => p.Uuid == left.Scan.PrinterId);
-            var target = own ?? (DateTime.UtcNow - _started > WaitForPrinter ? _vm.Printers.FirstOrDefault(p => p.Scan is not null) : null);
-            if (target?.Scan is not { TakesRestoredPages: true } scan) continue;
-            List<(byte[], KeptPage)> pages;
+            List<ScanPageViewModel> pages;
             try
             {
-                pages = [.. left.Scan.Pages.Select(p => (File.ReadAllBytes(left.PagePath(p)), p))];
+                pages = await Task.Run(() => left.Scan.Pages.Select(p => new ScanPageViewModel(File.ReadAllBytes(left.PagePath(p)), p)).ToList());
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 Log.Write($"Unsaved scan couldn't be read back: {ex.Message}");
                 _pending.Remove(left);
-                continue;
+                return;
             }
+            catch (Exception ex) // a page that can't be shown: not put back, and the copy stays for the next start
+            {
+                Log.Write($"Unsaved scan couldn't be put back: {ex}");
+                _pending.Remove(left);
+                return;
+            }
+            if (_ended || ComponentDispatcher.IsThreadModal || Target(left) is not { Scan: { } scan } target) return;
             try
             {
                 scan.Restore(pages);
@@ -128,7 +153,7 @@ internal sealed class ScanKeeper : IDisposable
             {
                 Log.Write($"Unsaved scan couldn't be put back: {ex}");
                 _pending.Remove(left);
-                continue;
+                return;
             }
             _pending.Remove(left);
             _vm.ShowPrinter(target);
@@ -137,12 +162,15 @@ internal sealed class ScanKeeper : IDisposable
             // This run keeps its own copy first, so a crash right now still finds the pages; one that couldn't be written
             // (the store threw) leaves the old copy for the next start.
             var write = Write(target, scan);
-            var done = left;
             Enqueue(store =>
             {
                 write?.Invoke(store);
-                ScanRecoveryStore.Remove(done);
+                ScanRecoveryStore.Remove(left);
             });
+        }
+        finally
+        {
+            _restoring = false;
         }
     }
 

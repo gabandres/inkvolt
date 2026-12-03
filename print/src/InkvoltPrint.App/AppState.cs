@@ -40,7 +40,6 @@ public sealed class AppState
     }
     private static readonly string FilePath = Path.Combine(DataDirectory, "state.json");
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
-    private static readonly Lock FileGate = new();
     private readonly Lock _gate = new();
 
     /// <summary>Demo mode: never written to disk.</summary>
@@ -529,6 +528,10 @@ public sealed class AppState
         return keyed;
     }
 
+    /// <summary>
+    /// The state as it is now, written in the background (<see cref="StateFileWriter"/>: the newest wins). The JSON is made here, on
+    /// the caller's thread: the UI changes these lists without the lock, so a worker reading them could catch one mid-change.
+    /// </summary>
     public void Save()
     {
         if (IsInMemory) return;
@@ -536,19 +539,29 @@ public sealed class AppState
         {
             string json;
             lock (_gate) json = JsonSerializer.Serialize(this, Json);
-            lock (FileGate)
-            {
-                Directory.CreateDirectory(DataDirectory);
-                var tmp = FilePath + ".tmp";
-                File.WriteAllText(tmp, json);
-                File.Move(tmp, FilePath, overwrite: true);
-            }
+            Writer.Write(json);
         }
         catch (Exception ex)
         {
             // Non-fatal (state is a cache) and may run on a TLS callback thread while the UI edits lists: never throw.
             Log.Write($"State not saved: {ex.Message}");
         }
+    }
+
+    /// <summary>Exit and signing out: what was saved is on disk before the process ends (at most a few seconds).</summary>
+    public static void Flush()
+    {
+        if (!Writer.Flush(TimeSpan.FromSeconds(5))) Log.Write("State still being written as the app ends");
+    }
+
+    private static readonly StateFileWriter Writer = new(WriteFile, Log.Write);
+
+    private static void WriteFile(string json)
+    {
+        Directory.CreateDirectory(DataDirectory);
+        var tmp = FilePath + ".tmp";
+        File.WriteAllText(tmp, json);
+        File.Move(tmp, FilePath, overwrite: true);
     }
 }
 

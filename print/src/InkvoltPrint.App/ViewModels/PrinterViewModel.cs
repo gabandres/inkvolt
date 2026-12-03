@@ -650,12 +650,18 @@ public sealed partial class PrinterViewModel : ObservableObject, IDisposable
         if (SelectedSection == PhotosSection) Photos.Shown();
     }
 
+    /// <summary>
+    /// The live connection loop starts, unless the window is in the notification area (<see cref="Resume"/> starts it then). Its
+    /// Windows queue is looked up either way: a printer started hidden (with Windows) would otherwise be taken as having one, never
+    /// offering Set up nor routing straight to the printer, until the app started again.
+    /// </summary>
     public void Start()
     {
-        if (_loop is not null || _suspended) return;
+        if (_loop is not null) return;
+        if (_pc.HasWindowsQueues && IsNetworkPrinter) _ = RefreshQueueAsync();
+        if (_suspended) return;
         _loop = new CancellationTokenSource();
         _ = Run(_loop.Token, reuse: false);
-        if (_pc.HasWindowsQueues && IsNetworkPrinter) _ = RefreshQueueAsync();
     }
 
     /// <summary>Each status read (or failure to reach the printer): the tray's alerts (Tray/TrayController) follow these.</summary>
@@ -826,7 +832,16 @@ public sealed partial class PrinterViewModel : ObservableObject, IDisposable
 
     private static readonly TimeSpan QueueRefresh = TimeSpan.FromSeconds(5);
 
-    /// <summary>A queue printer's loop: the spooler is local and cheap to ask, so its status is read every few seconds.</summary>
+    /// <summary>
+    /// The window minimized: nobody sees the card, and a network printer's own loop reads every 30 s anyway; the alerts and the
+    /// notification area's icon still follow at this pace. Read again within <see cref="QueueRefresh"/> of the window coming back.
+    /// </summary>
+    private static readonly TimeSpan MinimizedQueueRefresh = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// A queue printer's loop: the spooler is local and cheap to ask, so its status is read every few seconds (its supplies too,
+    /// over SNMP when the queue's port has an address), less often while the window is minimized.
+    /// </summary>
     private async Task RunQueueAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -834,7 +849,10 @@ public sealed partial class PrinterViewModel : ObservableObject, IDisposable
             try
             {
                 await ReadQueueAsync(ct);
-                await Task.Delay(QueueRefresh, ct);
+                var read = DateTime.UtcNow;
+                do await Task.Delay(QueueRefresh, ct);
+                while (System.Windows.Application.Current?.MainWindow?.WindowState == System.Windows.WindowState.Minimized
+                       && DateTime.UtcNow - read < MinimizedQueueRefresh);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

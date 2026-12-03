@@ -101,10 +101,17 @@ public partial class App : Application
             Log.Write($"Unobserved task exception: {args.Exception}");
             args.SetObserved();
         };
-        AppDomain.CurrentDomain.UnhandledException += (_, args) => Log.Write($"FATAL: {args.ExceptionObject}");
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            Log.Write($"FATAL: {args.ExceptionObject}");
+            AppState.Flush(); // the settings saved so far (they're written in the background)
+        };
+        SessionEnding += (_, _) => AppState.Flush(); // Windows may end the process soon after: on disk now, then again at exit
         TextScale.Start(this); // Windows' Text size, for every window from here on
 
         base.OnStartup(e);
+        var perf = demo && Array.IndexOf(args, DevPerf.Argument) is var pf and >= 0 && pf + 1 < args.Length ? args[pf + 1] : null;
+        if (perf is not null && !args.Contains("--perf-quiet")) DevPerf.Start(Dispatcher);
         Log.Write($"Inkvolt Print started ({Environment.ProcessPath})");
         if (AppState.MovedLegacyData) Log.Write("Data folder carried over from its pre-rename location");
 
@@ -142,6 +149,7 @@ public partial class App : Application
         WindowFrame.FollowAllWindows();
         WindowFrame.ApplyTheme(Array.IndexOf(args, "--theme") is var t and >= 0 && t + 1 < args.Length ? args[t + 1] : _vm.State.Theme);
         MainWindow = new MainWindow { DataContext = _vm };
+        if (perf is not null) DevPerf.Watch(MainWindow);
         if (DevSnapshot.Size(args) is not null) WindowFrame.KeepsOnScreen = false;
         WindowFrame.FitBeforeShow(MainWindow); // a small screen: the title bar on it (WindowFrame.KeepOnScreen keeps it there)
         if (!devRun)
@@ -184,6 +192,9 @@ public partial class App : Application
         // Started with Windows (--background): straight to the notification area, when it's still turned on.
         if (Tray is { KeepsRunning: true } && args.Contains(StartWithWindows.Argument)) Tray.HideWindow(atStartup: true);
         else MainWindow.Show();
+        // The printers connect after the window's first frame (below Render and Loaded); started hidden, the tray's checks read them.
+        var watching = _vm;
+        Dispatcher.BeginInvoke(watching.StartWatching, DispatcherPriority.Background);
         // A toast clicked after the packaged app had exited: open that printer (the icon off: the window is up, which is all a click does then).
         if (activation.ToastArguments is { } toastArguments && Tray is { } tray) Dispatcher.BeginInvoke(() => tray.HandleToast(toastArguments));
 
@@ -235,6 +246,7 @@ public partial class App : Application
             _ = DevSnapshot.ShareAsync(_vm);
         if (Array.IndexOf(args, "--snapshot") is var i and >= 0 && i + 1 < args.Length)
             _ = DevSnapshot.RunAsync((MainWindow)MainWindow, args[i + 1], args); // it reads its own flags
+        else if (perf is not null) _ = DevPerf.RunAsync(this, _vm, perf, args);
         _started = true;
     }
 
@@ -388,6 +400,7 @@ public partial class App : Application
         Tray?.Dispose();
         _vm?.Dispose();
         _instance?.Dispose();
+        AppState.Flush(); // the settings saved last (the window's place, as it closed) are on disk before the process ends below
         base.OnExit(e);
         EndWithoutDllTeardown(e.ApplicationExitCode);
     }

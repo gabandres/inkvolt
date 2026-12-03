@@ -219,8 +219,9 @@ $pri = Join-Path $OutDir 'resources.pri'
 Invoke-Tool $makepri @('new', '/pr', $priRoot, '/cf', $priConfig, '/mn', (Join-Path $priRoot 'AppxManifest.xml'), '/of', $pri, '/o')
 
 $publishProps = @('-p:PublishSingleFile=false', "-p:Version=$Version", '-p:CopyOutputSymbolsToPublishDirectory=false')
-# Inkvolt PDF's code is compiled ahead (ReadyToRun; what is left out: the App csproj): 0.4 s less processor time a launch.
-if ($App -eq 'Pdf') { $publishProps += '-p:PublishReadyToRun=true' }
+# Both apps' code is compiled ahead (ReadyToRun; what is left out: each App csproj): Inkvolt PDF 0.4 s less processor time a
+# launch; Inkvolt Print, see print/packaging/README.md.
+$publishProps += '-p:PublishReadyToRun=true'
 if ($App -eq 'Print') { $publishProps += "-p:HpCleanupInPackage=$(if ($IncludeHpCleanup) { 'true' } else { 'false' })" }
 if ($App -eq 'Print') { $publishProps += "-p:DriverInstallInPackage=$(if ($IncludeDriverInstall) { 'true' } else { 'false' })" }
 
