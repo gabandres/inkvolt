@@ -414,11 +414,19 @@ public static class FormDesign
     /// Adds fields (one undo step for the lot). Each gets <see cref="DesignField.Id"/> as its /NM (a new one when
     /// empty). Throws <see cref="ArgumentException"/> for a name or value that can't be used.
     /// </summary>
-    public static byte[] Add(byte[] data, string? password, IReadOnlyList<DesignField> fields)
+    public static byte[] Add(byte[] data, string? password, IReadOnlyList<DesignField> fields) => AddEdit(data, password, fields).Data;
+
+    /// <summary>
+    /// <see cref="Add"/>, saying the pages it changed: the new widgets', a radio group's other buttons' (each shows the
+    /// group's value, the new button's default), and those of the widgets drawn from the form's state (no appearance of
+    /// their own; the form's fonts may be added), or every widget's when the form asks viewers to make appearances.
+    /// </summary>
+    public static Edited AddEdit(byte[] data, string? password, IReadOnlyList<DesignField> fields)
     {
-        if (fields.Count == 0) return data;
+        if (fields.Count == 0) return new Edited(data, DocumentChange.Nothing);
         using var doc = Open(data, password);
         var acro = EnsureAcroForm(doc);
+        var drawn = new List<PdfDictionary>();
         foreach (var spec in fields)
         {
             Validate(doc, spec);
@@ -470,8 +478,14 @@ public static class FormDesign
                 Attach(doc, acro, w, spec.Name);
             }
             Apply(doc, acro, field, w, spec, isNew: true);
+            drawn.Add(w);
+            if (!ReferenceEquals(field, w) && PdfObj.Array(field.Elements["/Kids"]) is { } kids) drawn.AddRange(kids.Elements.Select(PdfObj.Dict).OfType<PdfDictionary>());
         }
-        return PdfObj.Save(doc);
+        var widgets = Fields(doc, acro).SelectMany(f => f.Widgets);
+        var askAppearances = PdfObj.Resolve(acro.Elements["/NeedAppearances"]) is PdfBoolean { Value: true };
+        drawn.AddRange(askAppearances ? widgets : widgets.Where(x => PdfObj.Dict(x.Elements["/AP"])?.Elements["/N"] is null));
+        var change = DocumentChange.FormFields(FormEditor.WidgetPages(doc, drawn));
+        return new Edited(PdfObj.Save(doc), change);
     }
 
     /// <summary>

@@ -328,14 +328,19 @@ public static partial class Annotations
     }
 
     /// <summary>Deletes an annotation with its popup and its replies (and theirs); a group's member, the whole group.</summary>
-    public static byte[] Delete(byte[] data, string? password, string id)
+    public static byte[] Delete(byte[] data, string? password, string id) => DeleteEdit(data, password, id).Data;
+
+    /// <summary><see cref="Delete"/>, saying the pages that listed what it removed, wherever they are (a reply on another page).</summary>
+    public static Edited DeleteEdit(byte[] data, string? password, string id)
     {
         using var doc = OpenForEdit(data, password);
-        if (!DeleteIn(doc, id)) throw new InvalidOperationException(PdfStrings.Annot_Gone);
-        return PdfObj.Save(doc);
+        var pages = new SortedSet<int>();
+        if (!DeleteIn(doc, id, pages)) throw new InvalidOperationException(PdfStrings.Annot_Gone);
+        return new Edited(PdfObj.Save(doc), DocumentChange.Annotations(pages));
     }
 
-    internal static bool DeleteIn(PdfDocument doc, string id)
+    /// <param name="pages">Filled with the pages whose /Annots it removed from.</param>
+    internal static bool DeleteIn(PdfDocument doc, string id, ISet<int>? pages = null)
     {
         if (Find(doc, id) is not { } found) return false;
         SignedEdits.NoteRemoval();
@@ -346,9 +351,23 @@ public static partial class Annotations
             if (PdfObj.Array(doc.Pages[p].Elements["/Annots"]) is null) continue;
             var annots = PdfObj.Annots(doc, doc.Pages[p]);
             for (var i = annots.Elements.Count - 1; i >= 0; i--)
-                if (PdfObj.Dict(annots.Elements[i]) is { } a && doomed.Contains(a)) annots.Elements.RemoveAt(i);
+                if (PdfObj.Dict(annots.Elements[i]) is { } a && doomed.Contains(a))
+                {
+                    annots.Elements.RemoveAt(i);
+                    pages?.Add(p);
+                }
         }
         return true;
+    }
+
+    /// <summary>The pages whose /Annots list <paramref name="annot"/> (one listed on several pages is drawn on each), and <paramref name="page"/>.</summary>
+    internal static SortedSet<int> ListedOn(PdfDocument doc, PdfDictionary annot, int page)
+    {
+        var pages = new SortedSet<int> { page };
+        for (var p = 0; p < doc.PageCount; p++)
+            if (PdfObj.Array(doc.Pages[p].Elements["/Annots"]) is { } annots && annots.Elements.Any(e => ReferenceEquals(PdfObj.Dict(e), annot)))
+                pages.Add(p);
+        return pages;
     }
 
     /// <summary>

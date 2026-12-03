@@ -331,7 +331,14 @@ public partial class DocumentTab
 
     /// <summary>An undoable annotation edit; waits while another edit (or its prompt) holds the tab.</summary>
     /// <param name="change">The page the annotation is on, when the caller knows it (else any page).</param>
-    private async Task<bool> RunDrawingEdit(string label, Func<byte[], string?, byte[]> edit, string? pendingId = null, bool quiet = false, DocumentChange? change = null)
+    private Task<bool> RunDrawingEdit(string label, Func<byte[], string?, byte[]> edit, string? pendingId = null, bool quiet = false, DocumentChange? change = null) =>
+        RunDrawingEdit(new EditRequest(label, edit) { Change = change ?? DocumentChange.Annotations(null) }, pendingId, quiet);
+
+    /// <summary>An undoable annotation edit that says the pages it changed itself (its Core module finds them as it runs).</summary>
+    private Task<bool> RunDrawingEdit(string label, Func<byte[], string?, Edited> edit, string? pendingId = null, bool quiet = false) =>
+        RunDrawingEdit(EditRequest.Saying(label, edit), pendingId, quiet);
+
+    private async Task<bool> RunDrawingEdit(EditRequest request, string? pendingId, bool quiet)
     {
         BeginWrite();
         try
@@ -343,7 +350,7 @@ public partial class DocumentTab
                     await WhenIdle();
                     if (_disposed) return false;
                 }
-                var outcome = await TryEdit(label, edit, quiet: quiet, change: change ?? DocumentChange.Annotations(null), veil: false);
+                var outcome = await TryEdit(request, quiet: quiet, veil: false);
                 if (outcome == EditOutcome.Busy && !_disposed) continue;
                 // Not made, or nothing changed (no reload will show it where it went): the preview goes.
                 if (outcome != EditOutcome.Done && pendingId is not null) Viewer.ForgetPendingDrawing(pendingId);
@@ -376,16 +383,16 @@ public partial class DocumentTab
         var id = c.Annotation.Id;
         var title = CommentItem.TitleOf(c.Annotation).ToLowerInvariant();
         if (c.Geometry is not { } g)
-            return RunDrawingEdit(Loc.Format(Strings.Drawing_EditDelete, title), (d, pw) => Annotations.Delete(d, pw, id), id, change: DocumentChange.Annotation(c.Annotation.PageIndex));
+            return RunDrawingEdit(Loc.Format(Strings.Drawing_EditDelete, title), (d, pw) => Annotations.DeleteEdit(d, pw, id), id);
         var label = c.Edit switch { DrawingEdit.Move => Strings.Drawing_EditMove, DrawingEdit.Resize => Strings.Drawing_EditResize, _ => Strings.Drawing_EditReshape };
         if (DrawTools.IsComment(c.Annotation))
         {
             // A note or a text mark goes where it is shown, from where the document has it when the edit runs (an earlier
             // move still waiting, or cancelled, isn't counted twice).
             var (x, y) = (g.Bounds.X, g.Bounds.Y);
-            return RunDrawingEdit(Loc.Format(Strings.Drawing_EditMove, title), (d, pw) => Annotations.MoveTo(d, pw, id, x, y), id, quiet: true, change: DocumentChange.Annotation(c.Annotation.PageIndex));
+            return RunDrawingEdit(Loc.Format(Strings.Drawing_EditMove, title), (d, pw) => Annotations.MoveToEdit(d, pw, id, x, y), id, quiet: true);
         }
-        return RunDrawingEdit(Loc.Format(label, title), (d, pw) => Annotations.UpdateGeometry(d, pw, id, g), id, quiet: true, change: DocumentChange.Annotation(c.Annotation.PageIndex));
+        return RunDrawingEdit(Loc.Format(label, title), (d, pw) => Annotations.UpdateGeometryEdit(d, pw, id, g), id, quiet: true);
     }
 
     private Task<bool> SaveDrawingText(DrawingTextCommit t)
@@ -398,7 +405,7 @@ public partial class DocumentTab
             return RunDrawingEdit(Loc.Format(Strings.Drawing_EditAdd, title), (d, pw) => Annotations.AddFreeText(d, pw, page, g.Box, text, s, author, g.Callout.Count > 0 ? g.Callout : null, newId),
                 quiet: true, change: DocumentChange.Annotation(page));
         }
-        if (text.Length == 0) return RunDrawingEdit(Loc.Format(Strings.Drawing_EditDelete, title), (d, pw) => Annotations.Delete(d, pw, id), change: DocumentChange.Annotation(page));
+        if (text.Length == 0) return RunDrawingEdit(Loc.Format(Strings.Drawing_EditDelete, title), (d, pw) => Annotations.DeleteEdit(d, pw, id));
         if (!t.TextChanged && !t.GeometryChanged && !t.StyleChanged) return Task.FromResult(false);
         return RunDrawingEdit(Loc.Format(t.TextChanged ? Strings.Drawing_EditEdit : Strings.Drawing_EditChange, title), (d, pw) =>
         {
