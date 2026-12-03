@@ -102,10 +102,10 @@ public partial class DocumentTab
         };
         SuspectCorrect.Click += (_, _) => _ = CorrectSuspectAsync(SuspectText.Text);
         SuspectKeep.Click += (_, _) => _ = KeepSuspectAsync();
-        // A correction, an undo or any other edit: the list follows the document.
-        Session.ContentChanged += (_, _) =>
+        // A correction, an undo or any other edit of the pages' text: the list follows the document.
+        Session.ContentChanged += (_, e) =>
         {
-            if (_pane == NavPaneKind.SuspectWords) _ = FillSuspectWordsAsync();
+            if (_pane == NavPaneKind.SuspectWords && e.Refresh.Has(DocumentViews.PageText | DocumentViews.PageObjects)) _ = FillSuspectWordsAsync();
         };
     }
 

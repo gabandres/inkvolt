@@ -93,7 +93,7 @@ public partial class DocumentTab
                         break;
                     }
                     var outcome = await TryEdit(r.Label, (d, _) => ReferenceEquals(d, data) ? updated : d,
-                        quiet: r.Label != PdfStrings.Form_UndoResetForm && r.Label != PdfStrings.Form_UndoImportData, contentOnly: true);
+                        quiet: r.Label != PdfStrings.Form_UndoResetForm && r.Label != PdfStrings.Form_UndoImportData, change: DocumentChange.FieldValues());
                     if (outcome != EditOutcome.Busy) break;
                     await WhenIdle();
                 }

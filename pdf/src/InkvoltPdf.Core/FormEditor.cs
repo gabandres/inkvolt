@@ -91,7 +91,14 @@ public sealed record FieldRejection(string FieldName, string Message);
 /// their old value), app.alert messages raised by the scripts, and script log lines (console.println, errors).
 /// </summary>
 /// <param name="FocusField">A script asked to move the focus to this field (field.setFocus).</param>
-public sealed record FormFillResult(byte[] Data, IReadOnlyList<FieldRejection> Rejected, IReadOnlyList<string> Alerts, IReadOnlyList<string> Log, string? FocusField = null);
+public sealed record FormFillResult(byte[] Data, IReadOnlyList<FieldRejection> Rejected, IReadOnlyList<string> Alerts, IReadOnlyList<string> Log, string? FocusField = null)
+{
+    /// <summary>What the fill changed: field values on the pages of the widgets it wrote (any page when a script changed more).</summary>
+    public DocumentChange Change { get; init; } = DocumentChange.FieldValues();
+
+    /// <summary>The bytes and the change, for an edit transaction (<see cref="EditRequest"/>).</summary>
+    public Edited Edited => new(Data, Change);
+}
 
 /// <summary>
 /// Reads and fills AcroForm fields (text, check boxes, radio buttons, combo/list boxes). Values are written in place,
@@ -163,6 +170,10 @@ public static partial class FormEditor
         var fields = new List<Field>();
         Collect(doc, acro, fields);
         if (fields.Count == 0) throw new InvalidOperationException(PdfStrings.Form_NoFillableForm);
+        // Widgets without an appearance of their own are drawn from the form's state (its fonts, its field list, whether it
+        // asks for appearances), which a fill can change: their pages may draw differently too (see the Change below).
+        var bare = fields.SelectMany(f => f.Widgets).Where(w => PdfObj.Dict(w.Elements["/AP"])?.Elements["/N"] is null).ToList();
+        var askedBefore = PdfObj.Resolve(acro?.Elements["/NeedAppearances"]) is PdfBoolean { Value: true };
         var runner = new FormActionRunner(doc, acro, fields, host, data);
         var js = runner.Js;
         var rejected = new List<FieldRejection>();
@@ -206,7 +217,7 @@ public static partial class FormEditor
         if (!changed && rejected.Count > 0 && js.Touched.Count == 0 && !runner.Changed)
         {
             runner.RunDeferred(data);
-            return new FormFillResult(data, rejected, [.. runner.Notices, .. alerts], js.Log, runner.FocusField);
+            return new FormFillResult(data, rejected, [.. runner.Notices, .. alerts], js.Log, runner.FocusField) { Change = DocumentChange.Nothing };
         }
 
         // A hybrid form's XFA would keep showing the old values in Acrobat; the AcroForm is now the truth.
@@ -218,9 +229,35 @@ public static partial class FormEditor
             if (!dirty.Contains(f)) dirty.Add(f);
 
         FinishAppearances(doc, acro, fields, dirty, js);
+        // The pages that may draw differently: those of the widgets written, of every widget when the form asked viewers to
+        // make the appearances (before, when each is made again, or after, when viewers make them all), and of the widgets
+        // drawn from the form's state. A script that changed more than values (a field hidden, a reset): any page.
+        var askedAfter = PdfObj.Resolve(acro?.Elements["/NeedAppearances"]) is PdfBoolean { Value: true };
+        var drawn = askedBefore || askedAfter ? fields.SelectMany(f => f.Widgets) : dirty.SelectMany(f => f.Widgets).Concat(bare);
+        var change = DocumentChange.FieldValues(runner.Changed ? null : WidgetPages(doc, drawn));
         var saved = PdfObj.Save(doc);
         runner.RunDeferred(saved);
-        return new FormFillResult(saved, rejected, [.. runner.Notices, .. alerts], js.Log, runner.FocusField);
+        return new FormFillResult(saved, rejected, [.. runner.Notices, .. alerts], js.Log, runner.FocusField) { Change = change };
+    }
+
+    /// <summary>The pages <paramref name="widgets"/> are on (through the pages' /Annots); null when one isn't on any page's list.</summary>
+    internal static IEnumerable<int>? WidgetPages(PdfDocument doc, IEnumerable<PdfDictionary> widgets)
+    {
+        var wanted = new HashSet<PdfDictionary>(widgets, ReferenceEqualityComparer.Instance);
+        if (wanted.Count == 0) return [];
+        var pages = new SortedSet<int>();
+        var found = new HashSet<PdfDictionary>(ReferenceEqualityComparer.Instance);
+        for (var p = 0; p < doc.PageCount; p++)
+        {
+            if (PdfObj.Array(doc.Pages[p].Elements["/Annots"]) is not { } annots) continue;
+            foreach (var a in annots.Elements.Select(PdfObj.Dict).OfType<PdfDictionary>())
+                if (wanted.Contains(a))
+                {
+                    pages.Add(p);
+                    found.Add(a);
+                }
+        }
+        return found.Count == wanted.Count ? pages : null;
     }
 
     /// <summary>

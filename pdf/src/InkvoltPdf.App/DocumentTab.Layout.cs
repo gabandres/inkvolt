@@ -40,8 +40,8 @@ public partial class DocumentTab
                 _guideKeys = null;
                 return;
             }
-            // A form value or Fill & Sign edit leaves the pages as they were.
-            if (e.ContentOnly && _guideKeys is { } k) _guideKeys = (Session.Data, k.Keys);
+            // An edit that leaves the pages as they were keeps them where they are.
+            if (e.SamePages && _guideKeys is { } k) _guideKeys = (Session.Data, k.Keys);
             else _ = RemapGuidesAsync();
         };
     }

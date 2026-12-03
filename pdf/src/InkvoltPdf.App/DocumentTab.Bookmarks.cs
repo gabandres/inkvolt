@@ -427,7 +427,7 @@ public partial class DocumentTab
         var replacing = replace is null || replace.SelectedIndex == 0;
         _selectAfterLoad = null;
         await RunEdit(Loc.Plural(made, Strings.Bookmarks_EditFromHeadings_One, Strings.Bookmarks_EditFromHeadings_Many),
-            (d, pw) => HeadingBookmarks.Write(d, pw, headings, replacing, depthLimit), contentOnly: true);
+            (d, pw) => HeadingBookmarks.Write(d, pw, headings, replacing, depthLimit), change: DocumentChange.Bookmarks);
         ShowPane(NavPaneKind.Bookmarks);
 
         static int Count(IReadOnlyList<Bookmark> tree) => tree.Sum(b => 1 + Count(b.Children));
@@ -437,7 +437,7 @@ public partial class DocumentTab
     private Task<bool> EditBookmarks(string label, Func<IReadOnlyList<Bookmark>, IReadOnlyList<Bookmark>> change, int[]? selectAfter = null)
     {
         _selectAfterLoad = selectAfter;
-        return RunEdit(label, (d, pw) => Bookmarks.SetOutline(d, pw, change(Bookmarks.Read(d, pw))), contentOnly: true);
+        return RunEdit(label, (d, pw) => Bookmarks.SetOutline(d, pw, change(Bookmarks.Read(d, pw))), change: DocumentChange.Bookmarks);
     }
 
     /// <summary>

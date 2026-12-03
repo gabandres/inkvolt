@@ -63,7 +63,7 @@ internal static class CommentFileActions
         {
             result = CommentFiles.Import(d, pw, file);
             return result.Data;
-        }, contentOnly: true, quiet: true);
+        }, change: DocumentChange.Annotations(null), quiet: true);
         if (result is null || outcome is not (EditOutcome.Done or EditOutcome.NoChange)) return;
         Log.Write($"Import comments from {Log.Name(path)}: {result.Added} added, {result.Skipped.Count} skipped");
         var summary = result.Added == 0 ? Strings.Comments_NoneAdded : Loc.Plural(result.Added, Strings.Comments_Added_One, Strings.Comments_Added_Many);

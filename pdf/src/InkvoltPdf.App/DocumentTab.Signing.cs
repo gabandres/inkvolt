@@ -109,7 +109,7 @@ public partial class DocumentTab
     /// <summary>Signs the document (off the UI thread; smart card and Windows Hello PIN prompts come from Windows).</summary>
     public async Task<EditOutcome> ApplySignatureAsync(SignRequest request)
     {
-        var outcome = await TryEdit(Strings.TabSign_EditSign, (d, pw) => Signing.Sign(d, pw, request), quiet: true, contentOnly: true);
+        var outcome = await TryEdit(Strings.TabSign_EditSign, (d, pw) => Signing.Sign(d, pw, request), quiet: true, change: DocumentChange.Signing);
         if (outcome == EditOutcome.Done) _sigBarDismissed = false;
         return outcome;
     }
@@ -122,7 +122,7 @@ public partial class DocumentTab
         {
             result = Ltv.AddVerificationAsync(d, pw, client, timestampUrl is null ? null : client.TimestampSender(timestampUrl), repairedLength: Session.RepairedLength).GetAwaiter().GetResult();
             return result.Pdf;
-        }, quiet: true, contentOnly: true);
+        }, quiet: true, change: DocumentChange.LongTermData);
         if (outcome == EditOutcome.Done) _sigBarDismissed = false;
         return (outcome, result);
     }
@@ -207,7 +207,8 @@ public partial class DocumentTab
     }
 
     /// <summary>An undoable stamp edit; waits while another edit (or its prompt) holds the tab.</summary>
-    private async Task RunStampEdit(string label, Func<byte[], string?, byte[]> edit)
+    /// <param name="change">The page the stamp is on, when the caller knows it (else any page).</param>
+    private async Task RunStampEdit(string label, Func<byte[], string?, byte[]> edit, DocumentChange? change = null)
     {
         while (true)
         {
@@ -216,7 +217,7 @@ public partial class DocumentTab
                 await WhenIdle();
                 if (_disposed) return;
             }
-            if (await TryEdit(label, edit, contentOnly: true) != EditOutcome.Busy || _disposed) return;
+            if (await TryEdit(label, edit, change: change ?? DocumentChange.Annotations(null)) != EditOutcome.Busy || _disposed) return;
         }
     }
 

@@ -78,7 +78,7 @@ public partial class DocumentTab
             text = input.Text;
         }
         var (author, words) = (Author, text);
-        var ok = await RunEdit(Strings.Review_InsertTextTitle, (d, pw) => Annotations.AddInsertText(d, pw, at.Page, caret, words, author), contentOnly: true);
+        var ok = await RunEdit(Strings.Review_InsertTextTitle, (d, pw) => Annotations.AddInsertText(d, pw, at.Page, caret, words, author), change: DocumentChange.Annotation(at.Page));
         if (ok) Viewer.ClearSelection();
         return ok;
     }
@@ -112,7 +112,7 @@ public partial class DocumentTab
             text = input.Text;
         }
         var (author, words) = (Author, text);
-        var ok = await RunEdit(Strings.Review_ReplaceTextTitle, (d, pw) => Annotations.AddReplaceText(d, pw, page, rects, words, author), contentOnly: true);
+        var ok = await RunEdit(Strings.Review_ReplaceTextTitle, (d, pw) => Annotations.AddReplaceText(d, pw, page, rects, words, author), change: DocumentChange.Annotation(page));
         if (ok) Viewer.ClearSelection();
         return ok;
     }

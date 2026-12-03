@@ -125,7 +125,7 @@ public partial class DocumentTab
     private async Task AddLinkAt(LinkPlacement p)
     {
         if (AskLinkTarget(null, p.PageIndex) is not { } target) return;
-        await RunEdit(Strings.Insert_EditAddLink, (d, pw) => Links.Put(d, pw, p.PageIndex, p.Rect, target.Uri, target.Page));
+        await RunEdit(Strings.Insert_EditAddLink, (d, pw) => Links.Put(d, pw, p.PageIndex, p.Rect, target.Uri, target.Page), change: DocumentChange.Annotation(p.PageIndex));
     }
 
     /// <summary>
@@ -160,15 +160,15 @@ public partial class DocumentTab
     public async Task<bool> EditLink(LinkInfo link)
     {
         if (!ReviewIsCurrent() || AskLinkTarget(link, link.PageIndex) is not { } target) return false;
-        return await RunEdit(Strings.Insert_EditEditLink, (d, pw) => Links.Put(d, pw, link.PageIndex, link.Rect, target.Uri, target.Page, link.Id));
+        return await RunEdit(Strings.Insert_EditEditLink, (d, pw) => Links.Put(d, pw, link.PageIndex, link.Rect, target.Uri, target.Page, link.Id), change: DocumentChange.Annotations(null));
     }
 
     private async Task<bool> ChangeLink(LinkChange c)
     {
         var outcome = !ReviewIsCurrent() ? EditOutcome.Busy
             : c.Rect is { } r
-                ? await TryEdit(Strings.Insert_EditMoveLink, (d, pw) => Links.Move(d, pw, c.Id, c.PageIndex, r))
-                : await TryEdit(Strings.Insert_EditDeleteLink, (d, pw) => Links.Delete(d, pw, c.Id));
+                ? await TryEdit(Strings.Insert_EditMoveLink, (d, pw) => Links.Move(d, pw, c.Id, c.PageIndex, r), change: DocumentChange.Annotations(null))
+                : await TryEdit(Strings.Insert_EditDeleteLink, (d, pw) => Links.Delete(d, pw, c.Id), change: DocumentChange.Annotations(null));
         if (outcome is EditOutcome.Done or EditOutcome.NoChange) return true;
         // Not made (declined, failed, or the tab was busy): the page view already shows the box at its new place, so
         // show the links as the document has them.

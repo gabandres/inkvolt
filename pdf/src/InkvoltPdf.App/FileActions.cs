@@ -497,7 +497,7 @@ public static class FileActions
 
         if (title!.Text == meta.Title && author!.Text == meta.Author && subject!.Text == meta.Subject && keywords!.Text == meta.Keywords) return;
         var (t, a, sub, k) = (title.Text, author!.Text, subject!.Text, keywords!.Text);
-        await tab.RunEdit(Strings.File_EditPropsLabel, (d, pw) => PageEditor.WriteMetadata(d, pw, t, a, sub, k));
+        await tab.RunEdit(Strings.File_EditPropsLabel, (d, pw) => PageEditor.WriteMetadata(d, pw, t, a, sub, k), change: DocumentChange.Metadata);
     }
 
     internal static string FormatSize(long bytes) => bytes switch

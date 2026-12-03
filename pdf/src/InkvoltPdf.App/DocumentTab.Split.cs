@@ -42,12 +42,12 @@ public partial class DocumentTab
     private void InitSplit()
     {
         // Every engine the main pane gets (an edit, undo, layers shown or hidden) goes to the second pane too.
-        Viewer.EngineChanged += (_, contentOnly) =>
+        Viewer.EngineChanged += (_, refresh) =>
         {
             if (_beside is null && _second is not null && _secondScheduler is not null && Viewer.Engine is { } engine)
             {
                 _secondScheduler.Clear();
-                _second.SetEngine(engine, _secondScheduler, keepPosition: true, contentOnly: contentOnly);
+                _second.SetEngine(engine, _secondScheduler, keepPosition: true, refresh);
             }
         };
         Viewer.ToolChanged += (_, _) =>

@@ -131,8 +131,8 @@ public sealed partial class PageViewer : ScrollViewer
         _snapArea = null;
         _surface.InvalidateVisual();
     }
-    /// <summary>A (new) engine was attached (<see cref="SetEngine"/>); the argument is its contentOnly flag.</summary>
-    public event EventHandler<bool>? EngineChanged;
+    /// <summary>A (new) engine was attached (<see cref="SetEngine"/>); the argument is what it made stale.</summary>
+    public event EventHandler<Refresh>? EngineChanged;
 
     public PageViewer()
     {
@@ -313,18 +313,21 @@ public sealed partial class PageViewer : ScrollViewer
 
     /// <summary>
     /// Attaches a (new) engine. With <paramref name="keepPosition"/> the view stays on the same page and zoom.
-    /// <paramref name="contentOnly"/>: the edit only changed form field values or Fill &amp; Sign items (pages, their
-    /// order, sizes and text are unchanged), so the open field editor, fields, links, text selection and history stay.
-    /// Otherwise fields and Fill &amp; Sign items are dropped until <see cref="SetFormWidgets"/> / <see cref="SetStamps"/>
-    /// deliver the new ones, so clicks can't land on a field that belonged to a moved or deleted page.
+    /// <paramref name="refresh"/> says what the change made stale (<see cref="ContentRefresh"/>; null: everything). When
+    /// the pages are as they were (no <see cref="DocumentViews.PageLayout"/>), the open field editor, fields, text
+    /// selection and history stay, and only the touched pages' text and links are read again. Otherwise fields and Fill
+    /// &amp; Sign items are dropped until <see cref="SetFormWidgets"/> / <see cref="SetStamps"/> deliver the new ones, so
+    /// clicks can't land on a field that belonged to a moved or deleted page.
     /// </summary>
-    public void SetEngine(PdfEngine engine, RenderScheduler scheduler, bool keepPosition, bool contentOnly = false)
+    public void SetEngine(PdfEngine engine, RenderScheduler scheduler, bool keepPosition, Refresh? refresh = null)
     {
+        refresh ??= Refresh.All;
         var anchor = keepPosition && _engine is not null ? CaptureAnchor() : (Anchor?)null;
-        contentOnly &= anchor is not null && _rects.Length == engine.PageCount;
-        if (!contentOnly) ClearSnapshotArea(); // the page under it may have changed
-        if (!contentOnly)
+        var samePages = !refresh.Has(DocumentViews.PageLayout) && anchor is not null && _rects.Length == engine.PageCount;
+        if (!samePages)
         {
+            refresh = Refresh.All;
+            ClearSnapshotArea(); // the page under it may have changed
             // Save what the editor holds (by field name, so it lands on the right field wherever it moved) and close it.
             CommitEditor();
             CloseEditor();
@@ -337,7 +340,7 @@ public sealed partial class PageViewer : ScrollViewer
         scheduler.Clear(k => !k.StartsWith('t'));
         HideLinkTip();
         _stale.Clear();
-        if (contentOnly)
+        if (samePages)
             foreach (var (page, bmp) in _full) _stale[page] = bmp; // same pages: show the old look until the re-render lands
         _full.Clear();
         _detail.Clear();
@@ -345,13 +348,23 @@ public sealed partial class PageViewer : ScrollViewer
         _tooSlow.Clear();
         _failedTiles.Clear();
         _lastClick = null; // Insert Text never goes to a place clicked in other content
-        if (!contentOnly)
+        if (!samePages)
         {
             _links.Clear();
             _texts.Clear();
             _selAnchor = _selActive = null;
             _back.Clear();
             _forward.Clear();
+        }
+        else
+        {
+            // A touched page's links (annotations) and text are read again; a selection on a page whose text changed goes.
+            if (refresh.Has(DocumentViews.PagePictures)) Forget(_links, refresh);
+            if (refresh.Has(DocumentViews.PageText))
+            {
+                Forget(_texts, refresh);
+                if (_selAnchor is { } from && _selActive is { } to && TouchesAny(refresh, Math.Min(from.Page, to.Page), Math.Max(from.Page, to.Page))) _selAnchor = _selActive = null;
+            }
         }
         _currentPage = Math.Clamp(anchor?.Page ?? 0, 0, Math.Max(0, engine.PageCount - 1));
         if (anchor is { } a)
@@ -363,8 +376,18 @@ public sealed partial class PageViewer : ScrollViewer
         }
         RaiseCurrentPageChanged();
         SelectionChanged?.Invoke(this, EventArgs.Empty);
-        EngineChanged?.Invoke(this, contentOnly);
+        EngineChanged?.Invoke(this, refresh);
     }
+
+    /// <summary>Drops a per-page cache's entries for the pages <paramref name="refresh"/> touches.</summary>
+    private static void Forget<T>(Dictionary<int, T> cache, Refresh refresh)
+    {
+        if (refresh.Pages is null) cache.Clear();
+        else foreach (var p in refresh.Pages) cache.Remove(p);
+    }
+
+    /// <summary>Whether <paramref name="refresh"/> touches a page from <paramref name="first"/> to <paramref name="last"/>.</summary>
+    private static bool TouchesAny(Refresh refresh, int first, int last) => refresh.Pages is null || refresh.Pages.Any(p => p >= first && p <= last);
 
     // ───────────────────────────── Layout ─────────────────────────────
 

@@ -91,7 +91,15 @@ locality) are used in their usual sense: the interface is everything a caller mu
 - **Edit transaction** (`DocumentSession.EditAsync`, `Core/DocumentSession.Edit.cs`): one edit from request to undo
   step: runs the edit off the UI thread keeping the document's protection and signatures where it can, asks for a
   missing password and retries, asks before breaking signatures, then commits. Outcomes: Done, NoChange, Busy,
-  Declined, Failed.
+  Declined, Failed. The result's engine is opened on the edit's worker; the UI thread only swaps it in.
+- **Document change** (`Core/DocumentChange.cs`): what an edit changed, as its kind declares it: the **parts** (field
+  values, annotations, page content, page structure, outline, labels, metadata, attachments, layers, fields, structure,
+  protection, signatures) and the **pages** the drawn ones are on. An edit that doesn't say changed everything. Kept with
+  the undo step: undoing or redoing it changes the same. `DocumentChangeTests` reads every view before and after each
+  kind of edit and fails when a view changed that the declaration doesn't refresh.
+- **Content refresh** (`Core/ContentRefresh.cs`): what a document change makes stale, view by view (`DocumentViews`:
+  page layout, pictures, text, fields, comments, outline...): the tab, the page view and the panes reload that and keep
+  the rest. Signatures are always read again (an edit changes what they cover).
 - **Translated copy** (`Core/Translation.cs`, `Core/ContentEditor.Translate.cs`): a new document in another language, made in
   three stages: the **plan** (the pages' paragraphs, nothing sent), the **answers** (what the model said, each checked; a
   stopped run keeps its answers) and **apply** (one pass over the pages, each paragraph written in its box at the largest

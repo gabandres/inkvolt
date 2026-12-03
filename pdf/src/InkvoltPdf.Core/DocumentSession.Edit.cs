@@ -22,13 +22,42 @@ public enum EditOutcome
 public readonly record struct EditResult(EditOutcome Outcome, long StepId = 0, bool RemovedItemKept = false, Exception? Error = null);
 
 /// <summary>One edit for <see cref="DocumentSession.EditAsync"/>.</summary>
-/// <param name="Label">Names the undo step ("Rotate pages"), and the questions asked about it.</param>
-/// <param name="Edit">The edited bytes from the document's bytes and password; runs on a worker thread, and again after a
-/// question was answered (a password, a rewrite allowed). Returning the same array means nothing changed.</param>
-public sealed record EditRequest(string Label, Func<byte[], string?, byte[]> Edit)
+public sealed record EditRequest
 {
-    /// <summary>A form value or Fill &amp; Sign edit: the pages stay as they were (<see cref="ContentChange.ContentOnlyEdit"/>).</summary>
-    public bool ContentOnly { get; init; }
+    /// <param name="label">Names the undo step ("Rotate pages"), and the questions asked about it.</param>
+    /// <param name="edit">The edited bytes from the document's bytes and password; runs on a worker thread, and again after
+    /// a question was answered (a password, a rewrite allowed). Returning the same array means nothing changed. What it
+    /// changed is <see cref="Change"/>.</param>
+    public EditRequest(string label, Func<byte[], string?, byte[]> edit)
+    {
+        Label = label;
+        _bytes = edit;
+    }
+
+    /// <summary>An edit that says what it changed as it runs (the pages it found it had to touch, say): <see cref="Change"/> isn't used.</summary>
+    /// <param name="edit">As the constructor's, with what it changed.</param>
+    public static EditRequest Saying(string label, Func<byte[], string?, Edited> edit) => new(label, edit);
+
+    private EditRequest(string label, Func<byte[], string?, Edited> edit)
+    {
+        Label = label;
+        _edited = edit;
+    }
+
+    private readonly Func<byte[], string?, byte[]>? _bytes;
+    private readonly Func<byte[], string?, Edited>? _edited;
+
+    public string Label { get; init; }
+
+    /// <summary>Runs the edit (see the constructors): its bytes and what it changed.</summary>
+    internal Edited Run(byte[] data, string? password) => _edited is { } edited ? edited(data, password) : new Edited(_bytes!(data, password), Change);
+
+    /// <summary>
+    /// What an edit given as bytes changes (<see cref="DocumentChange"/>): kept with its undo step and told to
+    /// <see cref="DocumentSession.ContentChanged"/>'s handlers, which reload only that (<see cref="ContentRefresh"/>).
+    /// Unless the edit's kind declares it, everything.
+    /// </summary>
+    public DocumentChange Change { get; init; } = DocumentChange.Everything;
 
     /// <summary>The caller already told the user the edit breaks the signatures (redaction): don't ask again.</summary>
     public bool SignaturesWarned { get; init; }
@@ -70,17 +99,26 @@ public interface IEditPrompts
 public enum ContentChange
 {
     Edit,
-    /// <summary>An edit that leaves the pages as they were (form values, Fill &amp; Sign): an open field editor can stay.</summary>
-    ContentOnlyEdit,
     Undo,
     Redo,
     Reload,
 }
 
-public sealed class ContentChangedEventArgs(ContentChange change) : EventArgs
+/// <param name="change">Why.</param>
+/// <param name="what">What changed: the edit's declared change, undone or redone the same; everything for a reload.</param>
+public sealed class ContentChangedEventArgs(ContentChange change, DocumentChange what) : EventArgs
 {
     public ContentChange Change { get; } = change;
-    public bool ContentOnly => Change == ContentChange.ContentOnlyEdit;
+
+    /// <summary>What changed in the document (<see cref="DocumentChange"/>).</summary>
+    public DocumentChange What { get; } = what;
+
+    /// <summary>What each view of the document reloads (<see cref="ContentRefresh.For"/>).</summary>
+    public Refresh Refresh { get; } = ContentRefresh.For(what);
+
+    /// <summary>The pages are as they were (count, order, sizes): the page views keep their layout, an open field editor can stay.</summary>
+    public bool SamePages => !What.Has(DocumentParts.PageStructure);
+
     /// <summary>Undo or redo: the same page positions may now hold different pages.</summary>
     public bool SteppedHistory => Change is ContentChange.Undo or ContentChange.Redo;
 }
@@ -149,6 +187,7 @@ public sealed partial class DocumentSession
             var password = Password;
             byte[] result;
             SignedEditReport report;
+            var declared = DocumentChange.Everything;
             var rewrite = _signedEditAccepted; // already accepted that edits break the signatures (encrypted signed file)
             // An encrypted document keeps its protection through the edit; AES-256 opened with the owner password needs
             // its open password for that (asked once, see KeptProtection).
@@ -161,11 +200,19 @@ public sealed partial class DocumentSession
                     var (allowRewrite, open, drop, pw) = (rewrite, openPassword, dropOpenPassword, password);
                     // The engine on the result is opened (its page sizes read) on the same worker: the UI thread only swaps it in.
                     var enginePassword = request.NewPasswords is { } given ? given.Password : pw;
+                    var change = DocumentChange.Everything;
                     (result, report, engine) = await Task.Run(() =>
                     {
-                        var (edited, said) = KeptProtection.Run(open, drop, () => SignedEdits.Run(() => request.Edit(data, pw), allowRewrite));
+                        var (edited, said) = KeptProtection.Run(open, drop, () => SignedEdits.Run(() =>
+                        {
+                            var run = request.Run(data, pw);
+                            change = run.Change;
+                            return run.Data;
+                        }, allowRewrite));
                         return (edited, said, ReferenceEquals(edited, data) ? null : PdfEngine.Open(edited, FileType, enginePassword));
                     });
+                    // A protection change is one too, whatever the edit said (the passwords that open the result differ).
+                    declared = request.NewPasswords is null ? change : change.With(DocumentChange.Of(DocumentParts.Protection, []));
                     break;
                 }
                 catch (OpenPasswordUnknownException) when (!_disposed)
@@ -208,12 +255,11 @@ public sealed partial class DocumentSession
                 if (_disposed) return new(EditOutcome.Failed);
                 if (broken.Count > 0 && !prompts.ConfirmBreakingEdit(label, broken)) return new(EditOutcome.Declined);
             }
-            var change = request.ContentOnly ? ContentChange.ContentOnlyEdit : ContentChange.Edit;
             var committed = engine;
             engine = null; // the session's from here on
             var id = request.NewPasswords is { } np
-                ? Commit(result, label, np.Password, np.OpenPassword, change, committed)
-                : Commit(result, label, Password, dropOpenPassword ? null : OpenPassword, change, committed);
+                ? Commit(result, label, np.Password, np.OpenPassword, declared, committed)
+                : Commit(result, label, Password, dropOpenPassword ? null : OpenPassword, declared, committed);
             return new(EditOutcome.Done, id, report.RemovedItemKept);
         }
         catch (OperationCanceledException)

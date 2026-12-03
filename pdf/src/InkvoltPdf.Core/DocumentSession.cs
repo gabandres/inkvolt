@@ -17,7 +17,7 @@ public sealed partial class DocumentSession : IDisposable
 
     /// <summary>An undo/redo state: its bytes, and the passwords that open them (a protection change swaps them).</summary>
     /// <remarks><paramref name="Id"/> names the edit: it stays with the step through undo and redo.</remarks>
-    private readonly record struct Step(byte[] Data, string Label, int Version, string? Password, string? OpenPassword, long Id);
+    private readonly record struct Step(byte[] Data, string Label, int Version, string? Password, string? OpenPassword, long Id, DocumentChange Change);
 
     private readonly LinkedList<Step> _undo = new();
     private readonly Stack<Step> _redo = new();
@@ -270,19 +270,19 @@ public sealed partial class DocumentSession : IDisposable
     /// undo step: undoing it goes back to the old bytes and passwords.
     /// </summary>
     public void Commit(byte[] newData, string label, string? password, string? openPassword) =>
-        Commit(newData, label, password, openPassword, ContentChange.Edit);
+        Commit(newData, label, password, openPassword, DocumentChange.Everything);
 
     /// <param name="engine">The engine already opened on <paramref name="newData"/> (on the edit's worker), or null to open it here.</param>
     /// <returns>The new undo step's id (<see cref="UndoStepId"/>).</returns>
-    private long Commit(byte[] newData, string label, string? password, string? openPassword, ContentChange change, PdfEngine? engine = null)
+    private long Commit(byte[] newData, string label, string? password, string? openPassword, DocumentChange change, PdfEngine? engine = null)
     {
         engine ??= PdfEngine.Open(newData, FileType, password);
         var id = ++_lastStepId;
-        _undo.AddLast(new Step(Data, label, _version, Password, OpenPassword, id));
+        _undo.AddLast(new Step(Data, label, _version, Password, OpenPassword, id, change));
         TrimUndo();
         _redo.Clear();
         (Password, OpenPassword) = (password, openPassword);
-        Swap(newData, engine, _nextVersion++, change);
+        Swap(newData, engine, _nextVersion++, ContentChange.Edit, change);
         return id;
     }
 
@@ -354,7 +354,7 @@ public sealed partial class DocumentSession : IDisposable
         _undo.Remove(node);
         _redo.Push(step with { Data = Data, Version = _version, Password = Password, OpenPassword = OpenPassword });
         (Password, OpenPassword) = (step.Password, step.OpenPassword);
-        Swap(step.Data, engine, step.Version, ContentChange.Undo);
+        Swap(step.Data, engine, step.Version, ContentChange.Undo, step.Change);
     }
 
     private void ApplyRedo(Step step, PdfEngine engine)
@@ -362,7 +362,7 @@ public sealed partial class DocumentSession : IDisposable
         _redo.Pop();
         _undo.AddLast(step with { Data = Data, Version = _version, Password = Password, OpenPassword = OpenPassword });
         (Password, OpenPassword) = (step.Password, step.OpenPassword);
-        Swap(step.Data, engine, step.Version, ContentChange.Redo);
+        Swap(step.Data, engine, step.Version, ContentChange.Redo, step.Change);
     }
 
     /// <summary>
@@ -640,7 +640,7 @@ public sealed partial class DocumentSession : IDisposable
         RepairedLength = copy.RepairedLength;
         var version = _nextVersion++;
         _savedVersion = version;
-        Swap(copy.Data, copy.Engine, version, ContentChange.Reload, copy.InPlace);
+        Swap(copy.Data, copy.Engine, version, ContentChange.Reload, DocumentChange.Everything, copy.InPlace);
     }
 
     private static (long, DateTime)? DiskStamp(string path)
@@ -649,13 +649,13 @@ public sealed partial class DocumentSession : IDisposable
         return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
     }
 
-    private void Swap(byte[]? data, PdfEngine engine, int version, ContentChange change, InPlaceFile? inPlace = null)
+    private void Swap(byte[]? data, PdfEngine engine, int version, ContentChange change, DocumentChange what, InPlaceFile? inPlace = null)
     {
         var old = Engine;
         lock (_dataGate) (_data, _inPlace) = (data, inPlace);
         Engine = engine;
         _version = version;
-        ContentChanged?.Invoke(this, new ContentChangedEventArgs(change));
+        ContentChanged?.Invoke(this, new ContentChangedEventArgs(change, what));
         StateChanged?.Invoke(this, EventArgs.Empty);
         Retire(old);
     }

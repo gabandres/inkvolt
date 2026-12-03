@@ -308,7 +308,7 @@ public partial class DocumentTab
     private async Task<bool> AddFields(string label, IReadOnlyList<DesignField> fields, string? select)
     {
         _designSelectAfter = select;
-        var ok = await RunEdit(label, (d, pw) => FormDesign.Add(d, pw, fields), contentOnly: true);
+        var ok = await RunEdit(label, (d, pw) => FormDesign.Add(d, pw, fields), change: DocumentChange.FormFields(fields.Select(x => x.PageIndex)));
         if (!ok) _designSelectAfter = null;
         return ok;
     }
@@ -328,7 +328,7 @@ public partial class DocumentTab
         {
             newIds.Clear();
             return FormDesign.Update(d, pw, changes, newIds);
-        }, contentOnly: true, quiet: true);
+        }, change: DocumentChange.FormFields(null), quiet: true);
         _designSelectAfter = FormDesignRules.FollowedId(selected, newIds);
         if (several.Count > 1) _designSelectAfterMany = [.. several.Select(id => FormDesignRules.FollowedId(id, newIds)!)];
         if (outcome is EditOutcome.Done or EditOutcome.NoChange) return true;
@@ -359,13 +359,13 @@ public partial class DocumentTab
                 var label = gone.Count == 1
                     ? Loc.Format(Strings.FormDesign_UndoDelete, DesignField.KindName(Viewer.SelectedDesignFields.First(x => !x.Signed).Kind).ToLowerInvariant())
                     : Loc.Format(Strings.FormDesign_UndoDeleteMany, gone.Count);
-                await RunEdit(label, (d, pw) => FormDesign.Delete(d, pw, gone), contentOnly: true);
+                await RunEdit(label, (d, pw) => FormDesign.Delete(d, pw, gone), change: DocumentChange.FormFields(null));
                 break;
             }
             case DesignAction.Delete when f is { Signed: false } && DesignIsCurrent():
             {
                 _designSelectAfter = FormDesignRules.NextField(f, Viewer.DesignFields);
-                if (!await RunEdit(Loc.Format(Strings.FormDesign_UndoDelete, DesignField.KindName(f.Kind).ToLowerInvariant()), (d, pw) => FormDesign.Delete(d, pw, [f.Id]), contentOnly: true))
+                if (!await RunEdit(Loc.Format(Strings.FormDesign_UndoDelete, DesignField.KindName(f.Kind).ToLowerInvariant()), (d, pw) => FormDesign.Delete(d, pw, [f.Id]), change: DocumentChange.FormFields(null)))
                     _designSelectAfter = null;
                 break;
             }
@@ -397,7 +397,7 @@ public partial class DocumentTab
         var fields = FormDesignRules.AcceptedFields(picked, Viewer.DesignFields);
         var index = Viewer.SelectedSuggestionIndex;
         var label = fields.Count == 1 ? Loc.Format(Strings.FormDesign_UndoAdd, DesignField.KindName(fields[0].Kind).ToLowerInvariant()) : Loc.Format(Strings.FormDesign_UndoAddMany, fields.Count);
-        if (!await RunEdit(label, (d, pw) => FormDesign.Add(d, pw, fields), contentOnly: true)) return;
+        if (!await RunEdit(label, (d, pw) => FormDesign.Add(d, pw, fields), change: DocumentChange.FormFields(fields.Select(x => x.PageIndex)))) return;
         var rest = Viewer.Suggestions.Where(x => !picked.Contains(x)).ToList();
         Viewer.SetSuggestions(rest);
         // Reviewing one by one: go on with the next suggestion; the last one accepted, its new field.
@@ -479,7 +479,7 @@ public partial class DocumentTab
         {
             newIds.Clear();
             return FormDesign.SetTabOrder(d, pw, f.PageIndex, ids, newIds);
-        }, contentOnly: true, quiet: true);
+        }, change: DocumentChange.FormFields([f.PageIndex]), quiet: true);
         _designSelectAfter = ok ? FormDesignRules.FollowedId(f.Id, newIds) : null;
         DesignTabNumbers.IsChecked = Viewer.ShowTabOrder = true;
     }

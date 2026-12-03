@@ -122,7 +122,7 @@ public partial class DocumentTab
         DevCalcOrder = null;
         if (picked is null || picked.SequenceEqual(order)) return;
         _designSelectAfter = Viewer.SelectedDesignField?.Id;
-        await RunEdit(Strings.FormDesign_UndoCalcOrder, (d, p) => FormDesign.SetCalculationOrder(d, p, picked), contentOnly: true, quiet: true);
+        await RunEdit(Strings.FormDesign_UndoCalcOrder, (d, p) => FormDesign.SetCalculationOrder(d, p, picked), change: DocumentChange.FieldOrder, quiet: true);
     }
 
     /// <summary>DevScript's calcorder: the order the dialog would return.</summary>

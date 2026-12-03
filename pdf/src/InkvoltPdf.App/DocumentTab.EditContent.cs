@@ -70,7 +70,7 @@ public partial class DocumentTab
         ReadDocumentLanguage();
         Session.ContentChanged += (_, e) =>
         {
-            if (!e.ContentOnly) ReadDocumentLanguage();
+            if (e.Refresh.Has(DocumentViews.Metadata | DocumentViews.Structure)) ReadDocumentLanguage();
         };
     }
 
