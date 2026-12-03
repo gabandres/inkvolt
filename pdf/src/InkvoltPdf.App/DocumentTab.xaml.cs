@@ -970,9 +970,11 @@ public partial class DocumentTab : UserControl, IDisposable
         int[] organizerSelection = IsOrganizing && !e.SteppedHistory && Organizer.PageCount == Session.Engine.PageCount ? Organizer.SelectedPages : [];
         _scheduler.Clear();
         // An edit that leaves the pages as they were keeps the open field editor (typing continues).
-        Viewer.SetEngine(Session.Engine, _scheduler, keepPosition: true, refresh);
+        // Pictures drawn with chosen layers (the view engine) aren't the document's: every page is drawn again.
+        var drawn = _viewEngine is null ? refresh : refresh with { What = refresh.What | DocumentViews.PagePictures | DocumentViews.PageText, Pages = null };
+        Viewer.SetEngine(Session.Engine, _scheduler, keepPosition: true, drawn);
         DropViewEngine(); // made from the old bytes; chosen layers are applied again once the review panes are read
-        RefreshThumbs(refresh);
+        RefreshThumbs(drawn);
         // A view read from the content before, which the change left as it was, is the new content's too; one still being
         // read (or never read) is read again.
         var before = _viewsContent;

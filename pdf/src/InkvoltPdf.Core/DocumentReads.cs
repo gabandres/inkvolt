@@ -98,12 +98,33 @@ public sealed class DocumentReads
     /// <summary>Test hook: how many times the document was read for these readers.</summary>
     internal int Parses => Volatile.Read(ref _parses);
 
-    private DocumentReads(object key, string? password, Func<byte[]> data, Func<string, bool> mayContain)
+    private DocumentReads(object key, string? password, Func<byte[]> data, Func<string, bool> mayContain, DocumentSession? session = null)
     {
         _key = key;
         _password = password;
         _data = data;
         _mayContain = mayContain;
+        _session = session;
+    }
+
+    private readonly DocumentSession? _session;
+
+    /// <summary>Test hook: whether reads of <paramref name="session"/>'s contents are kept.</summary>
+    internal static bool Holds(DocumentSession session)
+    {
+        lock (CacheGate) return Recent.Any(r => ReferenceEquals(r._session, session));
+    }
+
+    /// <summary>A session closed: its contents' reads (and the bytes they hold) go now, not when newer ones push them out.</summary>
+    internal static void Forget(DocumentSession session)
+    {
+        lock (CacheGate)
+            for (var node = Recent.First; node is not null;)
+            {
+                var next = node.Next;
+                if (ReferenceEquals(node.Value._session, session)) Recent.Remove(node);
+                node = next;
+            }
     }
 
     /// <summary>The reads of <paramref name="session"/>'s content as it is now (call on the session's thread).</summary>
@@ -119,7 +140,7 @@ public sealed class DocumentReads
                     Recent.AddFirst(node);
                     return node.Value;
                 }
-            var reads = new DocumentReads(key, password, () => session.DataOf(key), name => session.MayContain(key, name));
+            var reads = new DocumentReads(key, password, () => session.DataOf(key), name => session.MayContain(key, name), session);
             Recent.AddFirst(reads);
             while (Recent.Count > Kept) Recent.RemoveLast();
             return reads;

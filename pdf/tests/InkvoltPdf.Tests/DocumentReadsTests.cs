@@ -73,5 +73,9 @@ public class DocumentReadsTests
         Assert.Same(before, DocumentReads.For(session));
         Assert.Same(widgets, await DocumentReads.For(session).ReadAsync(DocumentReaders.Widgets));
         Assert.Equal(1, before.Parses);
+
+        Assert.True(DocumentReads.Holds(session));
+        session.Dispose(); // a closed document's bytes aren't kept by its reads
+        Assert.False(DocumentReads.Holds(session));
     }
 }

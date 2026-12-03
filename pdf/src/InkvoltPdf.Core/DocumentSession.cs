@@ -708,7 +708,7 @@ public sealed partial class DocumentSession : IDisposable
                 Log?.Invoke($"Disposing a replaced engine failed: {ex.Message}");
             }
         });
-        _retired = Task.WhenAll(_retired, dispose);
+        _retired = _retired.IsCompleted ? dispose : Task.WhenAll(_retired, dispose);
     }
 
     /// <summary>Waits until every engine replaced so far is disposed (see <see cref="Retire"/>).</summary>
@@ -727,6 +727,7 @@ public sealed partial class DocumentSession : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        DocumentReads.Forget(this); // the bytes its reads hold go with it
         Engine.Dispose();
     }
 }
