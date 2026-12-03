@@ -322,6 +322,28 @@ internal static class DevScript
                 if (arg == "reset") UiCounters.Reset();
                 break;
             case "wheelzoom": log.Add(await WheelZoom(window, v!, arg)); break;
+            case "cmdstate":
+            {
+                // cmdstate Undo,PrevPage,…: whether the buttons on screen for those commands show enabled (their cached state,
+                // what the window last asked), and named controls' IsEnabled/IsChecked (cmdstate name:RedactTextMenu)
+                await Settled();
+                var parts = new List<string>();
+                foreach (var name in arg.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (name.StartsWith("name:", StringComparison.Ordinal))
+                    {
+                        var el = (tab?.FindName(name[5..]) ?? window.FindName(name[5..])) as UIElement;
+                        var check = el is System.Windows.Controls.MenuItem mi ? mi.IsChecked : (el as System.Windows.Controls.Primitives.ToggleButton)?.IsChecked;
+                        parts.Add($"{name[5..]}={(el is null ? "missing" : (el.IsEnabled ? "on" : "off") + (check is { } c ? c ? "+checked" : "" : ""))}");
+                        continue;
+                    }
+                    var command = typeof(Cmd).GetField(name)?.GetValue(null) as System.Windows.Input.ICommand;
+                    var buttons = Descendants<System.Windows.Controls.Primitives.ButtonBase>(window).Where(b => b.IsVisible && ReferenceEquals(b.Command, command)).ToList();
+                    parts.Add($"{name}={(buttons.Count == 0 ? "none" : string.Join("/", buttons.Select(b => b.IsEnabled ? "on" : "off")))}");
+                }
+                log.Add($"cmdstate: {string.Join(" ", parts)}");
+                break;
+            }
             case "focusname":
                 // focusname Name: keyboard focus to a named element of the tab or window (then keys types into it)
                 if ((tab?.FindName(arg) ?? window.FindName(arg)) is System.Windows.IInputElement named) System.Windows.Input.Keyboard.Focus(named);

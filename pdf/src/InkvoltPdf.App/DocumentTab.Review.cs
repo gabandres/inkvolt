@@ -1295,7 +1295,7 @@ public partial class DocumentTab
             : Loc.Format(pages == 1 ? Strings.Review_RedactBarOnePage : Strings.Review_RedactBarManyPages, marks.Count, pages);
         RedactApply.IsEnabled = RedactClear.IsEnabled = marks.Count > 0;
         RedactHitsButton.Visibility = HighlightHitsButton.Visibility = _results.Count > 0 && Session.IsPdf ? Visibility.Visible : Visibility.Collapsed;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        RaiseState();
     }
 
     /// <summary>

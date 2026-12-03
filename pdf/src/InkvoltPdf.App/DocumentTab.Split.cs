@@ -214,9 +214,9 @@ public partial class DocumentTab
         second.CurrentPageChanged += (_, _) =>
         {
             if (_secondActive) SyncThumbSelection();
-            RaiseState();
+            RaiseViewState();
         };
-        second.ZoomChanged += (_, _) => RaiseState();
+        second.ZoomChanged += (_, _) => RaiseViewState();
         second.SelectionChanged += (_, _) => RaiseState();
         second.ToolChanged += (_, _) =>
         {

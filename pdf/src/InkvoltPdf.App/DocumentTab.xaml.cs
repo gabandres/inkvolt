@@ -99,6 +99,8 @@ public partial class DocumentTab : UserControl, IDisposable
     private NavPaneKind _pane = NavPaneKind.None;
     private readonly System.Windows.Threading.DispatcherTimer _busyDelay = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly System.Windows.Threading.DispatcherTimer _saveViewDelay = new() { Interval = TimeSpan.FromSeconds(2) };
+    // The thumbnail list follows the current page at most this often: scrolling it lays it out, and a scroll passes many pages.
+    private readonly System.Windows.Threading.DispatcherTimer _thumbScrollDelay = new(System.Windows.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
     private bool _updatingPill;
 
     // Forms and Fill & Sign
@@ -134,8 +136,17 @@ public partial class DocumentTab : UserControl, IDisposable
     public bool IsBusy => _busy.Count > 0;
     private readonly List<BusyLease> _busy = [];
 
-    /// <summary>Page, zoom, selection, dirty state or busy state changed (refresh toolbar/status/header).</summary>
+    /// <summary>
+    /// Tool, selection, dirty state, busy state or anything else the window's commands and header show changed (refresh
+    /// toolbar/status/header). Raised once per dispatcher pass however many changes it holds (<see cref="RaiseState"/>).
+    /// </summary>
     public event EventHandler? StateChanged;
+
+    /// <summary>
+    /// Only the page or the zoom changed (a scroll, Ctrl+wheel): the window's view checks, not its commands or tab labels.
+    /// Not raised when <see cref="StateChanged"/> is raised for the same pass.
+    /// </summary>
+    public event EventHandler? ViewChanged;
     public event EventHandler<Toast>? Toast;
     public bool IsOrganizing { get; private set; }
 
@@ -239,8 +250,13 @@ public partial class DocumentTab : UserControl, IDisposable
             SaveViewState();
         };
 
-        Viewer.CurrentPageChanged += (_, _) => { SyncThumbSelection(); RaiseState(); _saveViewDelay.Stop(); _saveViewDelay.Start(); };
-        Viewer.ZoomChanged += (_, _) => RaiseState();
+        _thumbScrollDelay.Tick += (_, _) =>
+        {
+            _thumbScrollDelay.Stop();
+            ScrollThumbIntoView();
+        };
+        Viewer.CurrentPageChanged += (_, _) => { SyncThumbSelection(); RaiseViewState(); _saveViewDelay.Stop(); _saveViewDelay.Start(); };
+        Viewer.ZoomChanged += (_, _) => RaiseViewState();
         Viewer.SelectionChanged += (_, _) => RaiseState();
         Viewer.ToolChanged += (_, _) => RaiseState();
         Viewer.StatusMessage += (_, m) => Notify(m);
@@ -323,13 +339,51 @@ public partial class DocumentTab : UserControl, IDisposable
 
     public string Header => (Session.IsDirty ? "● " : "") + DisplayTitle;
 
+    private bool _stateQueued, _stateFull;
+
+    /// <summary>
+    /// The tab's state changed: the pill, the pane's detail and <see cref="StateChanged"/>, once for every change made in
+    /// this dispatcher pass (a commit makes 5-7), at Normal priority so the window shows it before the next frame and input.
+    /// </summary>
     private void RaiseState()
     {
         UiCounters.StateRaised++;
-        UiCounters.StateShown++;
+        _stateFull = true;
+        QueueState();
+    }
+
+    /// <summary>Only the page or zoom changed: the pill and <see cref="ViewChanged"/>, coalesced like <see cref="RaiseState"/>.</summary>
+    private void RaiseViewState()
+    {
+        UiCounters.ViewRaised++;
+        QueueState();
+    }
+
+    private void QueueState()
+    {
+        if (_stateQueued) return;
+        _stateQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Normal, ShowState);
+    }
+
+    private void ShowState()
+    {
+        _stateQueued = false;
+        if (_disposed) return;
+        var full = _stateFull;
+        _stateFull = false;
         UpdatePill();
-        UpdatePaneDetail();
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        UpdatePaneDetail(); // the Reading Order pane names the page
+        if (full)
+        {
+            UiCounters.StateShown++;
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else
+        {
+            UiCounters.ViewShown++;
+            ViewChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     /// <summary>Pages the organize commands act on: the organizer or thumbnail selection, else the current page.</summary>
@@ -403,7 +457,7 @@ public partial class DocumentTab : UserControl, IDisposable
             AppSettings.Current.NavPaneVisible = open;
             AppSettings.Current.Save();
         }
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        RaiseState();
     }
 
     private void UpdatePaneDetail()
@@ -1032,9 +1086,17 @@ public partial class DocumentTab : UserControl, IDisposable
         if (page < 0 || page >= _thumbs.Count) return;
         _syncingSelection = true;
         Thumbs.SelectedIndex = page;
+        _syncingSelection = false;
+        if (!_thumbScrollDelay.IsEnabled) _thumbScrollDelay.Start(); // ScrollThumbIntoView, for the page current by then
+    }
+
+    /// <summary>The current page's thumbnail scrolled into view (<see cref="SyncThumbSelection"/>, throttled), while the list shows.</summary>
+    private void ScrollThumbIntoView()
+    {
+        var page = ActiveView.CurrentPage;
+        if (_disposed || !Thumbs.IsVisible || Thumbs.SelectedItems.Count > 1 || page < 0 || page >= _thumbs.Count) return;
         Thumbs.ScrollIntoView(_thumbs[page]);
         UiCounters.ThumbScroll++;
-        _syncingSelection = false;
     }
 
     /// <summary>Selects several thumbnails (e.g. the pages just rotated), without moving the view.</summary>
@@ -1052,7 +1114,9 @@ public partial class DocumentTab : UserControl, IDisposable
 
     private void OnThumbSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        RaiseState();
+        // Following the current page (SyncThumbSelection) keeps one page selected: what the page commands act on is unchanged.
+        if (_syncingSelection) RaiseViewState();
+        else RaiseState();
         if (_syncingSelection || e.AddedItems.Count != 1 || e.AddedItems[0] is not ThumbItem t) return;
         _syncingSelection = true;
         ActiveView.GoToPage(t.Index, record: false);
