@@ -93,6 +93,8 @@ enum Report {
         Scenario(flag: "--only-layout", documents: .synthetic) { c, n in var t = LayoutTest(controller: c, name: n); await t.run() },
         // Edit Text & Images' paragraphs (roadmap 2.1), on a page made here: rewrap, the editor's look bar, the overlap prompt.
         Scenario(flag: "--only-paragraph-edit", documents: .synthetic) { _, _ in var t = ParagraphEditTest(); await t.run() },
+        // Speed measures only (roadmap 3.8 on the Mac): not part of a full --edit run.
+        Scenario(flag: "--only-perf", documents: .synthetic) { _, _ in await PerfTest().run() },
         // Translate with AI (roadmap 3.1), on pages made here, a stand-in translator on loopback: the copy beside its original.
         Scenario(flag: "--only-translate", documents: .synthetic) { _, _ in var t = TranslateTest(); await t.run() },
         // Printing to PDF files: vectors, pictures, every layout.
@@ -195,7 +197,7 @@ enum Report {
     static func documentOpened(_ controller: DocumentWindowController, name: String) {
         // The app, compare, attachments and page tests' own documents get only their checks.
         guard isRunning, !AppTest.isActive, !CompareTest.isActive, !AttachmentsLayersTest.isActive, !PagesTest.opensDocument,
-              !FolderSearchTest.isActive, !FormFillTest.isActive, !ParagraphEditTest.isActive, !TranslateTest.isActive,
+              !FolderSearchTest.isActive, !FormFillTest.isActive, !ParagraphEditTest.isActive, !PerfTest.isActive, !TranslateTest.isActive,
               !WindowsTest.isActive, !FolderAskTest.isActive, !MeaningTest.isActive,
               !AskEditTest.isActive, !ParityTest.isActive else { return }
         if uxShots {
