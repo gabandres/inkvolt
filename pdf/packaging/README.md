@@ -99,7 +99,7 @@ Version: four numbers, the last one 0 (the Store reserves it), higher than every
 
 A release, in order (the owner says when; Inkvolt Print's the same with its own ID `9PNR76HJ62SK`):
 
-1. `pdf/tools/bench` `run` and commit its `RESULTS.md` (an idle PC; root `CLAUDE.md`).
+1. `pdf/tools/bench` `run` and `pdf/tools/latency` `run`, and commit their `RESULTS.md` (an idle PC; root `CLAUDE.md`).
 2. `pdf/WHATS-NEW.md`: `## Next` becomes `## x.y.z`, a new empty `## Next` above it; the same in `pdf/WHATS-NEW.es.md`,
    which the Store's es release notes come from (the app shows What's New in the interface language).
 3. Pack with the smoke test (Build, above; `-SmokeSideBySide` while the Store copy is installed).

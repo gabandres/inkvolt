@@ -21,5 +21,7 @@ and named as flaky).
 - **Export fidelity** (Word, Excel and the other exports): `pdf/tools/export-corpus` (see its README) after any change to
   `DocLayout`, `DocxWriter`, `PptxWriter`, `HtmlWriter`, `DocumentExport` or the glyph reading in `PdfEngine`.
 - **Speed on huge files** (roadmap 3.6): `pdf/tools/bench` (`make`, `run`; see its README), also a release step.
+- **Interaction speed** (roadmap 3.8: field enter/leave, typing, zoom, memory): `pdf/tools/latency` (`run` on a Release
+  build; see its README), also a release step, and after any change to the edit pipeline, fields, spell check or UI updates.
 - **Edited text in pdf.js**: `pdf/tools/pdfjs-check` (see its README; opt-in test `INKVOLTPDF_PDFJS`) after any change to
   `ContentEditor`.

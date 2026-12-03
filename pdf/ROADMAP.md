@@ -63,6 +63,7 @@ business licence (invoices, MSI/Intune packages, a support contact, priority fix
 | 3.4 Long-term validation for signatures | Verifying | Adding LTV data, certifying with field locks |
 | 3.5 Indexed folder search | Searching open documents | Indexing folders and searching them |
 | 3.6 Speed on huge files | All of it | |
+| 3.8 Interaction speed | All of it | |
 | 4.10 AI redaction suggestions | | Suggestions from the user's own AI endpoint, and the names and terms list |
 | 4.11 Ask across a folder | | A question over the indexed folders or a set of PDFs, through the user's own AI endpoint |
 | 4.21 Search by meaning | | Embeddings of the indexed folders from the user's own AI endpoint, in Search Folders and Ask Across Folders |
@@ -345,6 +346,19 @@ Spanish (`pdf/packaging/README.md`, "Spanish listing (es)").
 - **Next:** the owner's review of the Mac-only wording (`pdf/docs/SPANISH-REVIEW.md`, "Inkvolt PDF for Mac").
 - **Not checked:** a PC whose Windows really is in Spanish (`--lang es` and `LocalizationTests` cover the choice);
   every dialog by eye.
+
+### 3.8 Interaction speed
+3.6 is about huge files; this is about the small ones people fill in and mark up every day, where a pause after a
+click is what they notice (a one-page form froze for 10 s per field on the owner's PC, 2026-12-02). **Targets** on the
+same ARM64 laptop, on small generated files: no UI-thread block over 100 ms in any scenario; a form field's editor open
+within 50 ms of the click (p95); after leaving a field, its new value shown within 100 ms (p95; shown, not yet saved
+into the file) and the page's final picture within 300 ms (p95, one-page form); a key typed in an editor handled in
+under 16 ms of UI time (p95); a Ctrl+wheel zoom burst with no block over 50 ms; memory growing under 2 MB per iteration
+over 30 iterations of any scenario; a one-page file idle at 10 s in under 300 MB of working set. The harness
+(`pdf/tools/latency`, a release step beside the benchmark) times field enter/type/leave, a long Spanish multiline
+field, a check box, a sticky note, an ink stroke, undo/redo, Edit Text & Images, the Comments filter, a zoom burst,
+Page Down through 200 pages and opening a file, from outside the code it times; the latest run is
+[tools/latency/RESULTS.md](tools/latency/RESULTS.md). The first run is the baseline before the 1.21.0 speed work.
 
 ## Wave 4 (market check, 2026-11-21)
 
