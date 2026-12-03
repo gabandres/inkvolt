@@ -244,7 +244,12 @@ public partial class DocumentTab : UserControl, IDisposable
             ActiveView.Focus();
             e.Handled = true;
         }), handledEventsToo: true);
-        ZoomBox.LostKeyboardFocus += (_, _) => UpdatePill();
+        ZoomBox.LostKeyboardFocus += (_, _) =>
+        {
+            UpdatePill();
+            WriteZoomText();
+        };
+        _zoomTextDelay.Tick += (_, _) => WriteZoomText();
         PageBox.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && FindPage(PageBox.Text) is { } target)
@@ -538,18 +543,35 @@ public partial class DocumentTab : UserControl, IDisposable
         var n = view.PageCount;
         var current = view.CurrentPage;
         var label = PageLabel(current);
-        if (!PageBox.IsKeyboardFocusWithin) PageBox.Text = n > 0 ? label : "";
+        // A text box is written only when its text changes: Windows' Text Services Framework follows every WPF text box,
+        // and a write went through it to the input service, now and then held up for 100-200 ms.
+        var page = n > 0 ? label : "";
+        if (!PageBox.IsKeyboardFocusWithin && PageBox.Text != page) PageBox.Text = page;
         // With page labels: "iii (3 of 120)"; without: "3 of 120".
         PageCountText.Text = n > 0 && label != (current + 1).ToString() ? Loc.Format(Strings.Tab_PillOfLabeled, current + 1, n) : Loc.Format(Strings.Tab_PillOf, n);
-        if (!ZoomBox.IsKeyboardFocusWithin)
+        // The zoom box once a zoom settles: a Ctrl+wheel burst or a pinch changes the zoom on every frame.
+        if (ZoomBox.Text != ZoomText())
         {
-            _updatingPill = true;
-            ZoomBox.SelectedItem = null;
-            ZoomBox.Text = $"{view.Zoom * 100:0}%";
-            _updatingPill = false;
+            _zoomTextDelay.Stop();
+            _zoomTextDelay.Start();
         }
         FitWidthButton.IsChecked = view.ZoomMode == ZoomMode.FitWidth;
         FitPageButton.IsChecked = view.ZoomMode == ZoomMode.FitPage;
+    }
+
+    private readonly System.Windows.Threading.DispatcherTimer _zoomTextDelay = new(System.Windows.Threading.DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(150) };
+
+    private string ZoomText() => $"{ActiveView.Zoom * 100:0}%";
+
+    /// <summary>The zoom box shows the active view's zoom, unless the user is typing in it.</summary>
+    private void WriteZoomText()
+    {
+        _zoomTextDelay.Stop();
+        var text = ZoomText();
+        if (ZoomBox.IsKeyboardFocusWithin || ZoomBox.Text == text) return;
+        _updatingPill = true;
+        ZoomBox.Text = text; // an item it matches ("100%") is selected, else none
+        _updatingPill = false;
     }
 
     private void ApplyZoomText(string text)
@@ -1990,6 +2012,7 @@ public partial class DocumentTab : UserControl, IDisposable
         _saveViewDelay.Stop();
         _busyDelay.Stop();
         _diskDelay.Stop();
+        _zoomTextDelay.Stop();
         _watcher?.Dispose();
         _watcher = null;
         // Release anything still waiting on this tab (their loops see _disposed and stop).

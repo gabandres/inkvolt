@@ -154,6 +154,35 @@ public partial class LocalizationTests
         Assert.True(same.Count <= 25, $"{same.Count} strings left in English: {string.Join(", ", same)}");
     }
 
+    /// <summary>
+    /// The app's XAML names its text as <c>{loc:Str Key}</c>, read by name when the XAML loads (not <c>{x:Static
+    /// loc:Strings.Key}</c>, whose reflection cost the first document tab about 100 ms): each key is in Strings.resx.
+    /// </summary>
+    [Fact]
+    public void AppXaml_NamesOnlyKeysStringsHas()
+    {
+        var keys = Read("pdf/src/InkvoltPdf.App/Strings.resx").Keys.ToHashSet(StringComparer.Ordinal);
+        var xaml = Directory.EnumerateFiles(Path.Combine(Root(), "pdf/src/InkvoltPdf.App"), "*.xaml", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .ToList();
+        Assert.NotEmpty(xaml);
+        var named = 0;
+        foreach (var file in xaml)
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("x:Static loc:Strings.", text);
+            foreach (Match m in XamlKey().Matches(text))
+            {
+                named++;
+                Assert.True(keys.Contains(m.Groups[1].Value), $"{Path.GetFileName(file)} names {m.Groups[1].Value}, which Strings.resx doesn't have");
+            }
+        }
+        Assert.True(named > 400, $"only {named} keys found: the pattern no longer matches the XAML");
+    }
+
+    [GeneratedRegex(@"\{loc:Str ([A-Za-z0-9_]+)\}")]
+    private static partial Regex XamlKey();
+
     /// <summary>A value any format specifier accepts.</summary>
     private sealed class AnyValue : IFormattable
     {
