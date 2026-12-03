@@ -153,6 +153,7 @@ final class AppModel {
     static let logReadLimit = 100
 
     init(demo: Bool) {
+        Perf.mark("model")
         isDemo = demo
         let signal = LocalNetworkSignal()
         self.signal = signal
@@ -205,6 +206,7 @@ final class AppModel {
         if CupsQueues.isQueueId(selected) { wantedQueue = selected }
         selectedID = printers.first { $0.id.caseInsensitiveCompare(selected ?? "") == .orderedSame }?.id ?? printers.first?.id
         printLogOn = printLog.on
+        Perf.mark("model made")
     }
 
     /// `~/Library/Containers/<bundle id>/Data/Library/Application Support/InkvoltPrint/state.json` in the sandbox.

@@ -8,6 +8,7 @@ import PrintMac
 @main
 enum Launch {
     static func main() {
+        MainActor.assumeIsolated { Perf.mark("main") }
         let args = Array(CommandLine.arguments.dropFirst())
         if FleetCommand.isFor(args) { exit(MainActor.assumeIsolated { StatusCommand.run(args) }) }
         if BatchPrintCommandLine.isCommand(args) { exit(MainActor.assumeIsolated { PrintCommand.run(args) }) }

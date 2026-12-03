@@ -9,6 +9,7 @@ struct MenuBarMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = Perf.drawn("menu")
         let lines = model.menuLines.enumerated()
             .sorted { $0.element.line.level != $1.element.line.level ? $0.element.line.level > $1.element.line.level : $0.offset < $1.offset }
             .map(\.element)
@@ -73,6 +74,7 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = Perf.drawn("menu bar icon")
         Image(nsImage: MenuBarIcon.image(model.overall))
             .onAppear {
                 let open = openWindow

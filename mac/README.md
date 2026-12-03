@@ -107,7 +107,18 @@ open "/Applications/Inkvolt Print.app" --args --report pj --wait 2 --photo-job  
 open "/Applications/Inkvolt Print.app" --args --report sp --wait 2 --setup-probe      # makes a test CUPS queue, then deletes it
 open "/Applications/Inkvolt Print.app" --args --report hw --wait 2 --hardware         # the selected real printer: glass, ID card, feeder, Set Up
 open "/Applications/Inkvolt Print.app" --args --report pro --wait 2 --pro-window    # Help › Inkvolt Pro… opened; every report ends with the Pro line
+open -n -W "/Applications/Inkvolt Print.app" --args --report perf --wait 0 --perf [--perf-idle 120] [--perf-quiet]  # speed (Windows' DevPerf): see below
+open -n -W "/Applications/Inkvolt Print.app" --args --report perfd --wait 0 --demo --perf --perf-pages 24 --perf-idle 0  # and a demo feeder scan of 24 pages
 ```
+
+Speed (dev aid, `ReportPerf.swift`): `--perf` writes the launch's moments (the process's `main`, the app model made, the
+delegate's launch, the model started) and the first window on screen, processor time and footprint (Activity Monitor's
+Memory) at 5, 30 and 60 s, the main thread's blocks over 16, 50 and 100 ms (a heartbeat thread asks it for a turn every
+4 ms), how many times the main views' bodies were worked out (`Perf.drawn`); with `--demo --perf-pages n` the same while the
+demo USB laser's feeder scans n pages into the review, and the footprint once it's cleared; then the window closed, the
+heartbeat stopped, processor time, wake-ups and footprint over `--perf-idle` seconds (120 by default) in the menu bar.
+`--perf-quiet` leaves the heartbeat out. A locked screen draws no window, so the bodies counted are what SwiftUI worked out,
+not what it drew. Run the build before and after a change in turn, a couple of times each, and compare.
 
 The report lands in `~/Library/Containers/com.bermudezsystems.InkvoltPrint/Data/Library/Application Support/InkvoltPrint/`.
 

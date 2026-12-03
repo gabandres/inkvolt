@@ -82,6 +82,7 @@ enum Report {
         let cancelIn = args.firstIndex(of: "--cancel-mine").flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
         Task {
             var cancelled: [String] = []
+            if Perf.isAsked { cancelled += await Perf.check(model, args) } // first: its 60 s count from launch
             if let queue = cancelIn {
                 try? await Task.sleep(for: .seconds(3))
                 let jobs = PrintJobsModel(queue: queue, printer: nil, app: model)

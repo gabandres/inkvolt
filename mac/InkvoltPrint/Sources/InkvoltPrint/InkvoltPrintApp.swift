@@ -79,9 +79,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         UNUserNotificationCenter.current().delegate = self
         Notifier.registerCategories()
         MainActor.assumeIsolated {
+            Perf.startIfAsked() // `--perf`: the main thread's heartbeat from here
             ProSetup.configure(AppModel.shared) // before anything asks the Pro check
             ScannerPdf.renderer = ScannedPdfPages() // scanners that send only PDF (roadmap 1.3): pages that are not one JPEG
             AppModel.shared.start()
+            Perf.mark("started")
             let args = Array(CommandLine.arguments.dropFirst())
             AppCommands.listen(args) // presets from later launches, and this one's --preset
             AppCommands.openFromCommandLine(args)

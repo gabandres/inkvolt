@@ -20,6 +20,7 @@ struct ScanView: View {
 
     // One statement a modifier or two: as one expression it took Xcode's type checker past the 150 ms limit.
     var body: some View {
+        let _ = Perf.drawn("scan tab")
         let loading = content.task { await scan.load() }
         let withCrop = loading.sheet(item: croppingTarget) { (target: CropTarget) in cropSheet(target) }
         let withPhotos = withCrop.sheet(item: photosTarget) { (target: CropTarget) in photosSheet(target) }
@@ -325,6 +326,7 @@ private struct PageTile: View {
     @Binding var joining: String?
 
     var body: some View {
+        let _ = Perf.drawn("page tile")
         let number = scan.pages.number(page.id) ?? 0
         VStack(spacing: 6) {
             ZStack {
