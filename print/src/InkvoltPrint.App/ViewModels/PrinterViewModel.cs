@@ -832,7 +832,16 @@ public sealed partial class PrinterViewModel : ObservableObject, IDisposable
 
     private static readonly TimeSpan QueueRefresh = TimeSpan.FromSeconds(5);
 
-    /// <summary>A queue printer's loop: the spooler is local and cheap to ask, so its status is read every few seconds.</summary>
+    /// <summary>
+    /// The window minimized: nobody sees the card, and a network printer's own loop reads every 30 s anyway; the alerts and the
+    /// notification area's icon still follow at this pace. Read again within <see cref="QueueRefresh"/> of the window coming back.
+    /// </summary>
+    private static readonly TimeSpan MinimizedQueueRefresh = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// A queue printer's loop: the spooler is local and cheap to ask, so its status is read every few seconds (its supplies too,
+    /// over SNMP when the queue's port has an address), less often while the window is minimized.
+    /// </summary>
     private async Task RunQueueAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -840,7 +849,10 @@ public sealed partial class PrinterViewModel : ObservableObject, IDisposable
             try
             {
                 await ReadQueueAsync(ct);
-                await Task.Delay(QueueRefresh, ct);
+                var read = DateTime.UtcNow;
+                do await Task.Delay(QueueRefresh, ct);
+                while (System.Windows.Application.Current?.MainWindow?.WindowState == System.Windows.WindowState.Minimized
+                       && DateTime.UtcNow - read < MinimizedQueueRefresh);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
