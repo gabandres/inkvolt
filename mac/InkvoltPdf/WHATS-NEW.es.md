@@ -5,6 +5,10 @@ Inkvolt PDF). Los mismos encabezados en el mismo orden y una línea por cada lí
 WHATS-NEW.md necesita aquí su español (`PdfStringsTests` comprueba que los encabezados y el número de líneas coincidan).
 
 ## Next
+- La revisión ortográfica revisa las palabras que escribes, en el idioma en que las escribes: el español escrito en un formulario con la app en inglés ya no se marca como error, y abrir un campo que ya tiene texto no vuelve a revisar ese texto.
+- Después de cada cambio (un campo llenado, un comentario agregado, deshacer), Inkvolt PDF lee el documento una sola vez, fuera de la ventana, en lugar de una vez por cada lista que muestra, para que los archivos grandes respondan mejor.
+- Cerrar un documento libera su memoria: el último que cerrabas seguía en memoria hasta que abrías otro.
+- Los documentos se abren más rápido: las voces de Leer en voz alta se buscan cuando lo usas por primera vez, y las vistas previas de la página de inicio leen solo lo necesario de cada archivo y nunca descargan un archivo guardado solo en iCloud.
 
 ## 1.14.0
 - Archivo › Escanear ofrece Blanco y negro cuando tu escáner lo ofrece, y guarda esas páginas en blanco y negro para un PDF mucho más pequeño.

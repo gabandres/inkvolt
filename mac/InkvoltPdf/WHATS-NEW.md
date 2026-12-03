@@ -6,6 +6,10 @@ collects what's done since the last release and is never shown. Short lines, in 
 their Spanish, line for line, shown when the app runs in Spanish: an English line needs its Spanish there (`PdfStringsTests`).
 
 ## Next
+- Spell check checks the words you type, in the language you type them in: Spanish typed in a form with the app in English is no longer marked wrong, and opening a field that already has text in it doesn't check that text again.
+- After each change (a field filled, a comment added, an undo), Inkvolt PDF reads the document once, away from the window, instead of once for each list it shows, so large files stay responsive.
+- Closing a document gives back its memory: the last one you closed used to stay in memory until you opened another.
+- Documents open faster: Read Aloud's voices are listed when you first use it, and the start page's previews read only what they need from each file and never download a file kept only in iCloud.
 
 ## 1.14.0
 - File › Scan offers Black and white when your scanner does, and saves those pages in black and white for a much smaller PDF.

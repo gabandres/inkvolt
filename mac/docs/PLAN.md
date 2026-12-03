@@ -2256,6 +2256,62 @@ drawn in bands, one a core. The bench's numbers: `mac/tools/bench/RESULTS.md`.
   it and starts it again after, and it becomes that request if it is the page now shown. The bench doesn't measure the
   viewer: a person scrolling a drawing set should see fewer blank sheets.
 
+### Speed: everyday interactions (roadmap 3.8 on the Mac)
+
+Windows 1.21.0's performance pass (a Spanish form froze 8-15 s a field: the speller used the interface's en-US and
+walked every error at each open) looked for here, measured first. `--self-test <r> --lang en --synthetic --edit
+--only-perf --quit` (`PerfTest`) drives the real app over files it makes like `pdf/tools/latency`'s fixtures: a one-page
+form of 8 orphan widgets with ~120 Spanish words in its multiline field, a page of paragraphs, 200 such pages, 50 pages of
+10 notes. Each step's time, the main thread's longest block (`MainWatch`: a thread asks the main queue for a turn every
+4 ms) and memory (phys_footprint) after it; at the end vmmap's summary and the one check, that a closed document is
+freed. The Mac never froze like Windows (NSSpellChecker answers in microseconds once warm), but had the same wrong
+language and four costs of its own.
+
+- **Spell check: the text's language, only what was typed** (Windows' `TextLanguage`, `EditedRanges`,
+  `SpellChecker.check(text, ranges, maxLookups:)`, ported with their tests). `SpellCheck.checker(documentLanguage, text:)`
+  guesses the typed text's language among the Mac's dictionaries first (Spanish typed with the app in English: `es`, 0
+  of the paragraph's words underlined where `en-US` underlined 72), then the document's /Lang, the interface's, the
+  Mac's. Every editor (form fields and other `SpellingField`s, the inspector's comment text, the paragraph editor) has a
+  `TypedSpelling`: opening one checks nothing (the first open of the long field cost ~190 ms of lookups on the main
+  thread with a cold dictionary), each change marks what it touched, a pass on the next turn looks up at most 40 new
+  words, the word being typed is underlined once the caret leaves it. The menu on a word offers only what is underlined.
+  Mac difference: no own underline layer (Windows draws one over WPF's box); the field editor's temporary spelling
+  attribute is drawn by AppKit, as before.
+- **One parse per content, before the swap** (Windows' `DocumentReads`). `DocumentViews` reads comments, links, Fill & Sign
+  items, form fields, bookmarks, attachments, layers, text layers and /Lang in one `PdfEdit.openToRead`; before, each
+  content change parsed the whole file nine times on the main thread (each a MuPDF context and a copy of the bytes).
+  `DocumentSession.commit` reads them on the edit's worker before `contentChanged` (`AnEditsViewsAreReadBeforeItsContentIsSwappedIn`),
+  so the window only shows them; an undo, redo or reload reads them once, on first ask, on the main thread (Mac
+  difference: Windows keeps the last few contents' reads for undo; here only the current one, so a list of 10,000
+  comments isn't kept per undo step). `DocumentEditor`, `FormFiller`, the bookmarks, attachments and layers, suspect
+  words and the spelling language read `session.views`.
+- **A closed document was kept** until the next window opened: `WindowHub.closed` synced, and sync added the window being
+  closed (still visible in `windowWillClose`) back to `placed`, which held its controller, the document, its bytes and
+  engine. `sync(closing:)` leaves it out; `PerfTest`'s close check fails if any of the three survives.
+- **Opening.** Read Aloud's voice list (`AVSpeechSynthesisVoice.speechVoices()` sorted into the bar's popup) was made for
+  every window; now on first use (the panes' share of opening 50-70 ms -> 11 ms). The start page's previews opened each
+  recent file whole (`FileManager.contents`, then a copy for MuPDF; an iCloud Drive file not on this Mac was downloaded
+  for it): now `PdfEngine.openPreview(path:)`, in place, and a file not downloaded keeps its icon.
+- **Measured, not changed.** The allocator keeps freed large blocks (vmmap's "Malloc Large (empty)", 160-210 MB after
+  the measures); `malloc_zone_pressure_relief` moved them from resident to swapped in vmmap but didn't lower the
+  footprint, so it isn't called. A document's window still blocks the main thread ~200-250 ms as it opens (window layout
+  ~50 ms, the toolbar ~25 ms, the first display ~80-110 ms); a field enters in ~10 ms, leaves and is written in ~30 ms
+  of main thread, keys take under 4 ms, zoom and Page Down never block over 35 ms, adding a note to 500 notes blocks
+  ~25 ms. Big files are still held whole (the session's bytes, one copy shared by MuPDF's instances): Windows' "not read
+  whole" was its managed-heap copy; MuPDF opening in place would mean an engine over a file that can change under it.
+
+| Measure (MacBook Air M5, `--only-perf`) | Before | After |
+|---|---|---|
+| Spanish text typed, interface English: words underlined | 72 of ~120 (en-US) | 0 (es) |
+| Long field (120 Spanish words), first open: spell check on the main thread | ~190 ms | 0 (nothing typed yet) |
+| A content change: whole-file parses | 9, main thread | 1, edit's worker |
+| A closed document's window, document, engine | kept until the next window | freed |
+| Opening a document: the panes built | 50-70 ms | 11 ms |
+| Opening a 1-page form: main thread's longest block | 463 ms | 247-256 ms |
+| 200 pages: open, main thread's longest block | 249 ms | 201-223 ms |
+| 500 notes: add a note, main thread's longest block | 38 ms | 20-27 ms |
+| Memory after the measures (two synthetic documents left open) | 518 MB | 490 MB (before the close fix) |
+
 ### What a person must look at
 
 Built and tested over SSH; nobody saw these on a screen. Each needs a person at a Mac:
