@@ -338,6 +338,12 @@ internal static class DevScript
                 if (arg == "reset") UiCounters.Reset();
                 break;
             case "wheelzoom": log.Add(await WheelZoom(window, v!, arg)); break;
+            case "rows":
+                // rows Name: a named list's items and the rows made for them (a virtualizing list makes about a screenful)
+                if ((tab?.FindName(arg) ?? window.FindName(arg)) is System.Windows.Controls.ItemsControl list)
+                    log.Add($"rows {arg}: {list.Items.Count} items, {Descendants<System.Windows.Controls.Control>(list).Count(c => list.ItemContainerGenerator.ItemFromContainer(c) != DependencyProperty.UnsetValue)} rows made");
+                else log.Add($"rows {arg}: no such list");
+                break;
             case "cmdstate":
             {
                 // cmdstate Undo,PrevPage,…: whether the buttons on screen for those commands show enabled (their cached state,
@@ -510,7 +516,13 @@ internal static class DevScript
                 break;
             case "commentfilter":
                 if (tab!.FindName("CommentFilter") is System.Windows.Controls.TextBox cf) cf.Text = arg;
-                log.Add($"comments shown: {(tab.FindName("CommentList") as System.Windows.Controls.ListBox)?.Items.Count}");
+                await Task.Delay(300); // the list is filtered 250 ms after the text changes
+                await Settled();
+                {
+                    var commentList = tab.FindName("CommentList") as System.Windows.Controls.ListBox;
+                    // made: the item rows that exist (the list virtualizes: about a screenful, not every comment)
+                    log.Add($"comments shown: {commentList?.Items.Count}, rows made: {(commentList is null ? 0 : Descendants<System.Windows.Controls.ListBoxItem>(commentList).Count())}");
+                }
                 break;
             case "pane":
                 tab!.ShowReviewPane(Enum.Parse<ReviewPane>(arg, true));
