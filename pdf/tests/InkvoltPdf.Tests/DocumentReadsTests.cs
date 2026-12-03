@@ -61,6 +61,39 @@ public class DocumentReadsTests
     }
 
     [Fact]
+    public async Task AReadThatFailedIsntKeptTheNextAskReadsAgain()
+    {
+        // A file opened in place, read while another program held it: the next view to ask reads it again, not the failure.
+        var data = Form();
+        var calls = 0;
+        var reads = DocumentReads.Of(() => ++calls == 1 ? throw new IOException("in use") : data, null);
+        await Assert.ThrowsAsync<IOException>(() => reads.ReadAsync(DocumentReaders.Widgets));
+        Assert.Equal(Json(FormEditor.Read(data, null)), Json(await reads.ReadAsync(DocumentReaders.Widgets))); // at once, not after the worker lingers
+        Assert.Equal(2, calls);
+
+        var failing = DocumentReads.Of(() => throw new InvalidOperationException("reader"), null);
+        await Assert.ThrowsAnyAsync<Exception>(() => failing.ReadAsync(DocumentReaders.Bookmarks));
+        await Assert.ThrowsAnyAsync<Exception>(() => failing.ReadAsync(DocumentReaders.Bookmarks)); // asked again: tried again, failed again
+    }
+
+    [Fact]
+    public async Task OneDocumentsEditsDontPushAnothersReadsOut()
+    {
+        using var other = DocumentSession.FromBytes(Form(), "other.pdf");
+        var kept = DocumentReads.For(other);
+        await kept.ReadAsync(DocumentReaders.Widgets);
+
+        using var session = DocumentSession.FromBytes(Form(), "f.pdf");
+        for (var i = 0; i < 5; i++)
+        {
+            DocumentReads.For(session);
+            session.Commit(Annotations.AddNote(session.Data, null, 0, 10 + i, 10, "n", "a"), "Add note");
+        }
+        Assert.Same(kept, DocumentReads.For(other)); // the other tab's content is read once, whatever this one does
+        Assert.Equal(1, kept.Parses);
+    }
+
+    [Fact]
     public async Task TheContentAnUndoGoesBackToIsntReadAgain()
     {
         using var session = DocumentSession.FromBytes(Form(), "f.pdf");
