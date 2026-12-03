@@ -87,12 +87,16 @@ public sealed partial class PageViewer
     {
         _widgetsByPage = widgets.GroupBy(w => w.PageIndex).ToDictionary(g => g.Key, g => g.ToList());
         _fillOrder = [.. widgets.Where(IsFillable)];
+        // A value drawn until its pages' pictures land goes once the document holds another (Undo, Reset Form, an import, a
+        // script): the pages that never get a picture would keep it drawn over the field's new value.
+        var settled = PageSettled();
+        if (!_drawnUntilPictured.IsEmpty) _drawnUntilPictured.Read(name => widgets.FirstOrDefault(w => w.FieldName == name)?.Value);
         // Keep only optimistic values the document doesn't reflect yet. One it does stays drawn over its widgets until their
         // pages' new pictures (which show it) land.
         foreach (var name in _pendingValues.Keys.ToList())
             if (widgets.FirstOrDefault(w => w.FieldName == name) is { } w && w.Value == _pendingValues[name])
             {
-                _drawnUntilPictured.Taken(name, _pendingValues[name], widgets.Where(x => x.FieldName == name).Select(x => x.PageIndex), HasFreshPicture);
+                _drawnUntilPictured.Taken(name, _pendingValues[name], widgets.Where(x => x.FieldName == name).Select(x => x.PageIndex), settled);
                 _pendingValues.Remove(name);
             }
         // The open editor compares what it holds with the document as it is now, not as it was when it opened: a value cleared
@@ -141,13 +145,30 @@ public sealed partial class PageViewer
     /// </summary>
     private readonly FieldValuesShown _drawnUntilPictured = new();
 
-    /// <summary>A page whose picture was made from the engine shown now (not an old one shown until the new one lands).</summary>
-    private bool HasFreshPicture(int page) => _full.ContainsKey(page) && !_stale.ContainsKey(page);
+    /// <summary>
+    /// Whether a page shows nothing older than the engine shown now: a picture made from it, or no picture at all while it is
+    /// off screen (or can't be drawn). A page off screen with no picture is drawn from the document when it scrolls in, so a
+    /// value drawn over its fields doesn't wait for it.
+    /// </summary>
+    private Func<int, bool> PageSettled()
+    {
+        HashSet<int>? onScreen = null;
+        return page => !_stale.ContainsKey(page)
+            && (_full.ContainsKey(page) || _failed.Contains(page) || !(onScreen ??= [.. VisiblePages(Viewport)]).Contains(page));
+    }
 
-    /// <summary>A page's new picture landed: values drawn over its widgets until then, all of whose pages have theirs now, go.</summary>
+    /// <summary>A page's new picture landed: values drawn over widgets until then, all of whose pages are settled now, go.</summary>
     private void PictureLanded(int page)
     {
-        if (!_drawnUntilPictured.IsEmpty) _drawnUntilPictured.Pictured(page, HasFreshPicture);
+        if (!_drawnUntilPictured.IsEmpty) _drawnUntilPictured.Pictured(PageSettled());
+    }
+
+    /// <summary>Undo or Redo: no value drawn until a picture lands is the document's any more (the fields are read again).</summary>
+    public void ForgetDrawnValues()
+    {
+        if (_drawnUntilPictured.IsEmpty) return;
+        _drawnUntilPictured.Clear();
+        _surface.InvalidateVisual();
     }
 
     /// <summary>

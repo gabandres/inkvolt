@@ -1052,6 +1052,8 @@ public partial class DocumentTab : UserControl, IDisposable
         // After undo/redo the same positions may hold different pages (e.g. undoing a Move): don't carry the selection over.
         int[] organizerSelection = IsOrganizing && !e.SteppedHistory && Organizer.PageCount == Session.Engine.PageCount ? Organizer.SelectedPages : [];
         _scheduler.Clear();
+        // Undo and Redo take field values back: none drawn until its pages' pictures land is the document's now.
+        if (e.SteppedHistory) Viewer.ForgetDrawnValues();
         // An edit that leaves the pages as they were keeps the open field editor (typing continues).
         // Pictures drawn with chosen layers (the view engine) aren't the document's: every page is drawn again.
         var drawn = _viewEngine is null ? refresh : refresh with { What = refresh.What | DocumentViews.PagePictures | DocumentViews.PageText, Pages = null };
