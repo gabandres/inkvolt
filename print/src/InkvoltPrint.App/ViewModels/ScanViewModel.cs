@@ -2650,7 +2650,9 @@ public sealed partial class ScanPageViewModel : ObservableObject
         if (edits.IsEmpty) return Task.FromResult(Original);
         if (_jpeg is { } cached && cached.Edits == edits && !cached.Jpeg.IsFaulted && !cached.Jpeg.IsCanceled) return cached.Jpeg;
         var (original, dpi, cancel) = (Original, Dpi, _work.Token);
-        var task = Task.Run(() => ScanImaging.Jpeg(ScanImaging.Render(original, edits, 0, dpi, cancel)), cancel);
+        // A few at a time, as the checks and OCR (PageWork): a whole page decoded, turned and encoded again.
+        var task = cancel.IsCancellationRequested ? Task.FromCanceled<byte[]>(cancel)
+            : PageWorkAsync(() => Task.FromResult(ScanImaging.Jpeg(ScanImaging.Render(original, edits, 0, dpi, cancel))));
         _jpeg = (edits, task);
         return task;
     }
