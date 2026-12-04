@@ -68,6 +68,11 @@ public enum Annotations {
         } catch let e as PdfEditError {
             throw PdfEditError(e.message.replacingOccurrences(of: loc("This PDF can't be read"), with: loc("This PDF's comments can't be read")))
         }
+        return try read(doc)
+    }
+
+    /// The comments of a document read already (`DocumentViews`).
+    static func read(_ doc: MuDoc) throws -> [AnnotationInfo] {
         var list: [AnnotationInfo] = []
         for p in 0..<(try doc.pageCount()) {
             let page = doc.page(p)

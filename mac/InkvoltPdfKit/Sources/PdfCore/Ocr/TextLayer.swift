@@ -64,7 +64,10 @@ public enum TextLayer {
 
     /// The words of each page's Inkvolt text layer (pages without one, or with one made before 2.2, aren't listed).
     public static func words(_ data: [UInt8], _ password: String?) throws -> [Int: OcrLayer] {
-        let doc = try PdfEdit.openToRead(data, password)
+        try words(try PdfEdit.openToRead(data, password))
+    }
+
+    static func words(_ doc: MuDoc) throws -> [Int: OcrLayer] {
         var result: [Int: OcrLayer] = [:]
         for i in 0..<(try doc.pageCount()) {
             let page = doc.page(i)

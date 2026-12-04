@@ -311,10 +311,14 @@ final class StartWindowController: NSWindowController, NSWindowDelegate {
 
     var recentCount: Int { recentStack.arrangedSubviews.reduce(0) { $0 + (($1 as? NSStackView)?.arrangedSubviews.count ?? 0) } }
 
+    /// A recent file's first page, small, read in place (never the whole file) and never for a file that isn't on this Mac
+    /// (an iCloud Drive file whose bytes were moved off it would be downloaded for a picture: Windows' OneDrive rule).
     private func loadThumbnail(_ url: URL) {
         Task { [weak self] in
             let image = await Task.detached(priority: .utility) { () -> RenderedImage? in
-                guard let data = FileManager.default.contents(atPath: url.path), let engine = try? PdfEngine.open([UInt8](data)) else { return nil }
+                let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+                if values?.isUbiquitousItem == true && values?.ubiquitousItemDownloadingStatus == .notDownloaded { return nil }
+                guard let engine = try? PdfEngine.openPreview(path: url.path) else { return nil }
                 defer { engine.close() }
                 guard engine.pageCount > 0 else { return nil }
                 let g = engine.page(0)

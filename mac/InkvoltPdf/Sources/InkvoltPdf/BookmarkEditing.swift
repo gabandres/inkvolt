@@ -25,8 +25,7 @@ extension DocumentWindowController {
 
     /// The bookmarks of the document's current bytes.
     func readBookmarks() -> [Bookmark] {
-        guard let s = pdf.session else { return [] }
-        return (try? Bookmarks.read(s.data, s.password)) ?? []
+        pdf.session?.views.bookmarks ?? []
     }
 
     /// Pages › Add Bookmark: a bookmark to the page shown (from the top of what is shown), its title asked.

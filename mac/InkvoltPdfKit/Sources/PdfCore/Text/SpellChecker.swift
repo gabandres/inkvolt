@@ -62,6 +62,47 @@ public final class SpellChecker: @unchecked Sendable {
         }
     }
 
+    /// The misspelled words of `text` that touch one of `ranges` (what a person typed or changed, `EditedRanges`), in
+    /// order; the rest of the text isn't read. At most `maxLookups` words the dictionary hasn't been asked about yet are
+    /// looked up: past that, `complete` is false and what was found so far is returned (the next call goes on, those
+    /// answers remembered).
+    public func check(_ text: String, _ ranges: [(start: Int, end: Int)], maxLookups: Int = .max) -> (found: [Misspelling], complete: Bool) {
+        let u = Array(text.utf16)
+        var found: [Misspelling] = []
+        var lookups = 0, words = 0
+        var done = 0 // the text before this has been read
+        for (rs, re) in ranges {
+            // The edited stretch out to the white space around it: the whole of each word it changed. A stretch that starts
+            // (or ends) with white space leaves the word before (after) it alone: typing " más" after a word isn't that
+            // word's change. An empty one (a deletion) changed the words on both sides of it.
+            var start = min(max(max(rs, done), 0), u.count)
+            var end = min(max(re, start), u.count)
+            let empty = end == start
+            if empty || !Self.isWhiteSpace(u[start]) {
+                while start > done && start > 0 && !Self.isWhiteSpace(u[start - 1]) { start -= 1 }
+            }
+            if empty || !Self.isWhiteSpace(u[end - 1]) {
+                while end < u.count && !Self.isWhiteSpace(u[end]) { end += 1 }
+            }
+            if re < done { continue } // inside what was read for the stretch before
+            let slice = Array(u[start..<end])
+            for w in Self.words(slice, skipAllCaps: skipAllCaps) {
+                words += 1
+                if words > Self.maxWords { return (found, true) }
+                let word = String(decoding: slice[w.start..<(w.start + w.length)], as: UTF16.self)
+                var known: Bool? = gate.withLock { ignored.contains(word) ? true : self.known[word] }
+                if known == nil {
+                    if lookups >= maxLookups { return (found, false) }
+                    lookups += 1
+                    known = knows(word)
+                }
+                if known == false { found.append(Misspelling(start + w.start, word)) }
+            }
+            done = max(done, end)
+        }
+        return (found, true)
+    }
+
     /// The misspelling at `index` of the text (the caret just after a word counts), or nil.
     public static func at(_ found: [Misspelling], _ index: Int) -> Misspelling? {
         found.first { index >= $0.start && index <= $0.end }

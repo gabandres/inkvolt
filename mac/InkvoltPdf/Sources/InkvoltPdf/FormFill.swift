@@ -55,10 +55,10 @@ final class FormFiller: NSObject, NSTextFieldDelegate, NSComboBoxDelegate {
         return a.fieldName == b.fieldName && a.pageIndex == b.pageIndex && a.annotIndex == b.annotIndex && a.rect == b.rect
     }
 
-    /// Reads the widgets of the current bytes; an open editor stays on its field.
+    /// Shows the widgets of the current bytes (`DocumentViews`); an open editor stays on its field.
     func reload() {
         guard let session = editor?.session else { return }
-        let read = (try? FormEditor.readForm(session.data, session.password)) ?? (widgets: [], placesLeftOut: 0)
+        let read = session.views
         widgets = read.widgets
         // Pages listing the same fields too often (one /Annots array shared by thousands of pages): said once.
         if read.placesLeftOut > 0 && !toldPlacesLeftOut {

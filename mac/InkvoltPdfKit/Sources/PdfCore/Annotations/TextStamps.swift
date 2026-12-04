@@ -31,7 +31,10 @@ public enum TextStamps {
     }
 
     public static func read(_ data: [UInt8], _ password: String?) throws -> [TextStamp] {
-        let doc = try PdfEdit.openToRead(data, password)
+        try read(try PdfEdit.openToRead(data, password))
+    }
+
+    static func read(_ doc: MuDoc) throws -> [TextStamp] {
         var list: [TextStamp] = []
         for p in 0..<(try doc.pageCount()) {
             let page = doc.page(p)

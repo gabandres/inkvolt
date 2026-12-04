@@ -182,7 +182,7 @@ final class ParagraphEditorController: NSViewController, NSTextViewDelegate {
         super.viewDidAppear()
         view.window?.makeFirstResponder(textView)
         textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
-        underlineSpelling()
+        startSpelling()
     }
 
     // MARK: Spell check (roadmap 4.1)
@@ -191,11 +191,17 @@ final class ParagraphEditorController: NSViewController, NSTextViewDelegate {
     var spellingLanguage: String?
 
     /// The misspelled words underlined (`SpellCheck`; nothing when spell check is off).
-    func underlineSpelling() { SpellCheck.underline(textView, SpellCheck.checker(spellingLanguage)) }
+    /// What is typed in the paragraph, spell checked (`TypedSpelling`; the paragraph's own words aren't).
+    private(set) var spelling: TypedSpelling?
+
+    func startSpelling() {
+        spelling?.stop()
+        spelling = SpellCheck.on ? TypedSpelling(textView, documentLanguage: spellingLanguage) : nil
+    }
 
     /// The menu on a misspelled word: its suggestions, Ignore Spelling and Add to Dictionary first.
     func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
-        SpellCheck.menu(menu, view, at: charIndex, SpellCheck.checker(spellingLanguage)) { [weak self] in self?.underlineSpelling() }
+        SpellCheck.menu(menu, view, at: charIndex, spelling)
     }
 
     private func button(_ title: String, _ tip: String, _ action: Selector) -> NSButton {
@@ -363,7 +369,7 @@ final class ParagraphEditorController: NSViewController, NSTextViewDelegate {
 
     func textDidChange(_ notification: Notification) {
         scheduleNote()
-        underlineSpelling()
+        spelling?.changed()
     }
 
     /// Lays the text out again for the note once typing rests for a moment, off the main thread; a newer key wins.
@@ -382,6 +388,7 @@ final class ParagraphEditorController: NSViewController, NSTextViewDelegate {
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
+        spelling?.selectionChanged()
         let family = currentLook.font
         if let family, let i = fonts.itemTitles.firstIndex(of: family) { fonts.selectItem(at: i) } else { fonts.selectItem(at: 0) }
     }

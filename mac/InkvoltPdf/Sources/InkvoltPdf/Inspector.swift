@@ -37,15 +37,15 @@ final class InspectorController: NSViewController, NSTextViewDelegate {
     /// The document's language (its /Lang), for the dictionary `SpellCheck` picks.
     private var spellingLanguage: String? { (editor.document.windowControllers.first as? DocumentWindowController)?.documentLanguage }
 
-    private func underlineSpelling() {
-        guard let textView else { return }
-        SpellCheck.underline(textView, SpellCheck.checker(spellingLanguage))
-    }
+    /// The comment text's spell check: what is typed in it (`TypedSpelling`).
+    private var spelling: TypedSpelling?
 
-    func textDidChange(_ notification: Notification) { underlineSpelling() }
+    func textDidChange(_ notification: Notification) { spelling?.changed() }
+
+    func textViewDidChangeSelection(_ notification: Notification) { spelling?.selectionChanged() }
 
     func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
-        SpellCheck.menu(menu, view, at: charIndex, SpellCheck.checker(spellingLanguage)) { [weak self] in self?.underlineSpelling() }
+        SpellCheck.menu(menu, view, at: charIndex, spelling)
     }
 
     override func loadView() {
@@ -62,6 +62,8 @@ final class InspectorController: NSViewController, NSTextViewDelegate {
     func build() {
         for v in stack.arrangedSubviews { v.removeFromSuperview() }
         textView = nil
+        spelling?.stop()
+        spelling = nil
         replyField = nil
         widthSlider = nil
         opacitySlider = nil
@@ -113,7 +115,7 @@ final class InspectorController: NSViewController, NSTextViewDelegate {
             tv.isContinuousSpellCheckingEnabled = false // `SpellCheck` underlines, by PdfCore's rules
             tv.delegate = self
             textView = tv
-            DispatchQueue.main.async { [weak self] in self?.underlineSpelling() }
+            spelling = SpellCheck.on ? TypedSpelling(tv, documentLanguage: spellingLanguage) : nil
             scroll.translatesAutoresizingMaskIntoConstraints = false
             scroll.widthAnchor.constraint(equalToConstant: 260).isActive = true
             scroll.heightAnchor.constraint(equalToConstant: 70).isActive = true

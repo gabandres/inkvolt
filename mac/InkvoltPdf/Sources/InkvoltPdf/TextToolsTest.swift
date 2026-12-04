@@ -249,33 +249,49 @@ struct TextToolsTest {
             check(!AppSettings.spellCheck, "spell check: the Mac has an English dictionary")
             return
         }
-        // An editor's text: a misspelling underlined; an address, a number and an acronym left alone.
+        // A filled editor opened: its text isn't checked (Windows 1.21: opening a long field cost seconds).
         let view = NSTextView(frame: NSRect(x: 0, y: 0, width: 400, height: 60))
-        view.string = "The quikc fox read www.exmaple.com on A4 paper for NASA."
-        SpellCheck.underline(view, checker)
+        view.string = "Old txet the field held."
+        var spelling = TypedSpelling(view, documentLanguage: "en-US")
+        spelling.checkNow()
         func underlined(_ word: String) -> Bool {
             let r = (view.string as NSString).range(of: word)
             var effective = NSRange()
             return view.layoutManager?.temporaryAttribute(.spellingState, atCharacterIndex: r.location, effectiveRange: &effective) != nil
         }
+        check(spelling.found.isEmpty && !underlined("txet"), "a filled editor opened: nothing checked")
+        // What is typed: a misspelling underlined; an address, a number and an acronym left alone.
+        spelling.stop()
+        view.string = ""
+        spelling = TypedSpelling(view, documentLanguage: "en-US")
+        view.string = "The quikc fox read www.exmaple.com on A4 paper for NASA."
+        spelling.changed()
+        spelling.checkNow()
         check(underlined("quikc") && !underlined("fox") && !underlined("exmaple") && !underlined("A4") && !underlined("NASA"),
               "a misspelling is underlined; a known word, an address, A4 and NASA aren't")
 
+        // Spanish typed with the interface in English: checked with a Spanish dictionary, when the Mac has one.
+        let spanish = SpellCheck.checker(nil, text: "Por medio de la presente se certifica que el solicitante ha cumplido con todos los requisitos de la oficina.")
+        check(spanish?.language.hasPrefix("es") == true || MacSpelling(language: "es") == nil,
+              "Spanish text is checked in Spanish (\(spanish?.language ?? "no checker"))")
+
         // Its menu: suggestions first, then Ignore Spelling and Add to Dictionary; Ignore holds for the session.
         let at = (view.string as NSString).range(of: "quikc").location + 2
-        let menu = SpellCheck.menu(NSMenu(), view, at: at, checker) { SpellCheck.underline(view, checker) }
+        let menu = SpellCheck.menu(NSMenu(), view, at: at, spelling)
         let titles = menu.items.map(\.title)
         check(titles.contains("quick") && titles.contains(loc("Ignore Spelling")) && titles.contains(loc("Add to Dictionary")),
               "the menu on it: \(titles.prefix(4).joined(separator: ", "))…")
         if let ignore = menu.items.first(where: { $0.title == loc("Ignore Spelling") }), let action = ignore.action {
             NSApp.sendAction(action, to: ignore.target, from: ignore)
         }
+        spelling.checkNow()
         check(!underlined("quikc") && checker.isIgnored("quikc") && SpellCheck.checker("en-US")?.check("quikc").isEmpty == true,
               "Ignore Spelling: not underlined again, here or in another editor")
         // A suggestion replaces the word where it is.
         view.string = "A wrng word"
-        SpellCheck.underline(view, checker)
-        let fix = SpellCheck.menu(NSMenu(), view, at: 3, checker) { SpellCheck.underline(view, checker) }
+        spelling.changed()
+        spelling.checkNow()
+        let fix = SpellCheck.menu(NSMenu(), view, at: 3, spelling)
         if let first = fix.items.first, let action = first.action, first.title != loc("No Suggestions") {
             NSApp.sendAction(action, to: first.target, from: first)
         }

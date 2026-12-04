@@ -46,7 +46,7 @@ public enum Links {
         try read(try PdfEdit.openToRead(data, password), quads: true)
     }
 
-    private static func read(_ doc: MuDoc, quads: Bool) throws -> [LinkInfo] {
+    static func read(_ doc: MuDoc, quads: Bool) throws -> [LinkInfo] {
         var list: [LinkInfo] = []
         for p in 0..<(try doc.pageCount()) {
             let page = doc.page(p)

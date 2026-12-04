@@ -8,7 +8,10 @@ public enum Bookmarks {
 
     /// The bookmarks as a tree (empty when there are none).
     public static func read(_ data: [UInt8], _ password: String?) throws -> [Bookmark] {
-        let doc = try PdfEdit.openToRead(data, password)
+        try read(try PdfEdit.openToRead(data, password))
+    }
+
+    static func read(_ doc: MuDoc) throws -> [Bookmark] {
         var id = 0
         func convert(_ items: [PdfStructure.OutlineItem]) -> [Bookmark] {
             items.map { item in

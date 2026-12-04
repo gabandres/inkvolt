@@ -51,7 +51,10 @@ public enum Layers {
 
     /// The layer panel tree from /D /Order (layers in the order the author arranged them); flat when absent.
     public static func readOrder(_ data: [UInt8], _ password: String?) throws -> [LayerOrderNode] {
-        let doc = try open(data, password)
+        readOrder(try open(data, password))
+    }
+
+    static func readOrder(_ doc: MuDoc) -> [LayerOrderNode] {
         let known = listIn(doc).map(\.id)
         guard let order = doc.catalog.dict("OCProperties")?.dict("D")?.array("Order") else {
             return known.map { LayerOrderNode(label: nil, layerId: $0, children: []) }
