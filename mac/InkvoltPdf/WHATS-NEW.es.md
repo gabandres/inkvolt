@@ -5,6 +5,8 @@ Inkvolt PDF). Los mismos encabezados en el mismo orden y una línea por cada lí
 WHATS-NEW.md necesita aquí su español (`PdfStringsTests` comprueba que los encabezados y el número de líneas coincidan).
 
 ## Next
+
+## 1.15.0
 - La revisión ortográfica revisa las palabras que escribes, en el idioma en que las escribes: el español escrito en un formulario con la app en inglés ya no se marca como error, y abrir un campo que ya tiene texto no vuelve a revisar ese texto.
 - Después de cada cambio (un campo llenado, un comentario agregado, deshacer), Inkvolt PDF lee el documento una sola vez, fuera de la ventana, en lugar de una vez por cada lista que muestra, para que los archivos grandes respondan mejor.
 - Cerrar un documento libera su memoria: el último que cerrabas seguía en memoria hasta que abrías otro.
