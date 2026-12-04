@@ -74,7 +74,7 @@ struct ScanView: View {
     private var pages: some View {
         VStack(spacing: 0) {
             ForEach(leftOver, id: \.listPath) { left in
-                RestoreBanner(left: left) {
+                RestoreBanner(left: left, canRestore: scan.canRestore) {
                     Task { await scan.restore(left) }
                     app.leftOverScans.removeAll { $0.listPath == left.listPath }
                 } discard: {
@@ -269,6 +269,8 @@ struct TextLanguagePicker: View {
 
 private struct RestoreBanner: View {
     let left: LeftOverScan
+    /// Off while a scan or save runs: its pages would land in that review.
+    let canRestore: Bool
     let restore: () -> Void
     let discard: () -> Void
 
@@ -284,6 +286,7 @@ private struct RestoreBanner: View {
                   systemImage: "clock.arrow.circlepath")
             Spacer()
             Button("Restore") { restore() }
+                .disabled(!canRestore)
             Button("Discard") { discard() }
         }
         .padding(10)

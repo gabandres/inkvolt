@@ -117,6 +117,10 @@ final class ScanModel {
     }
     private(set) var isScanning = false
     private(set) var isSaving = false
+    /// A left-over scan being read back (`restore`).
+    private(set) var isRestoring = false
+    /// Left-over pages go back only into a review nothing is scanning into or saving from.
+    var canRestore: Bool { !isScanning && !isSaving && !isRestoring }
     /// What scanning or saving is doing, or what it did.
     private(set) var status = ""
     private(set) var problem: String?
@@ -1066,8 +1070,12 @@ final class ScanModel {
     }
 
     /// Pages a run that didn't end cleanly left for this printer: read on a worker (on the main thread a feeder's worth held
-    /// the window up), then back into the review; the left-over copy goes once the run's own has them.
+    /// the window up), then back into the review; the left-over copy goes once the run's own has them. A scan or save that
+    /// started while they were read keeps its review: the copy stays and its banner comes back (as Windows' `RestoreAsync`).
     func restore(_ left: LeftOverScan) async {
+        guard canRestore else { offerAgain(left); return }
+        isRestoring = true
+        defer { isRestoring = false }
         let (restored, read): (ScanPages, [String: [UInt8]]) = await offPool {
             var restored = ScanPages(restoring: left.scan)
             var read: [String: [UInt8]] = [:]
@@ -1080,6 +1088,7 @@ final class ScanModel {
             }
             return (restored, read)
         }
+        guard !isScanning && !isSaving else { offerAgain(left); return }
         if pages.isEmpty { pages.keepSeparators = keepSeparators }
         for var p in restored.pages {
             guard let jpeg = read[p.id] else { continue }
@@ -1096,6 +1105,12 @@ final class ScanModel {
         }
         for p in restored.pages { refreshThumbnail(p.id) }
         status = pages.summary
+    }
+
+    /// The Restore banner back for a left-over scan not put back (its copy is still on disk).
+    private func offerAgain(_ left: LeftOverScan) {
+        guard !app.leftOverScans.contains(where: { $0.listPath == left.listPath }) else { return }
+        app.leftOverScans.append(left)
     }
 
     /// The skew the page check measures on the page as it would be saved (0 when straightening worked); for `--report`.
