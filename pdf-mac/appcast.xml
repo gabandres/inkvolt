@@ -6,6 +6,26 @@
     <description>Inkvolt PDF for macOS updates</description>
     <language>en</language>
     <item>
+      <title>Inkvolt PDF 1.15.0</title>
+      <pubDate>Fri, 04 Dec 2026 13:58:22 GMT</pubDate>
+      <sparkle:version>1.15.0</sparkle:version>
+      <sparkle:shortVersionString>1.15.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Faster everyday work on large files.
+
+- Spell check checks the words you type, in the language you type them in: Spanish typed in a form with the app in English is no longer marked wrong, and a field's existing text isn't checked again when you open it.
+- After each change, the document is read once, away from the window, instead of once for each list it shows, so large files stay responsive.
+- Closing a document gives back its memory.
+- Documents open faster, and the start page's previews never download a file kept only in iCloud.</description>
+      <description sparkle:format="markdown" xml:lang="es">Más rapidez en el trabajo diario con archivos grandes.
+
+- La revisión ortográfica revisa las palabras que escribes, en el idioma en que las escribes: el español escrito en un formulario con la app en inglés ya no se marca como error, y el texto que un campo ya tiene no se vuelve a revisar al abrirlo.
+- Después de cada cambio, el documento se lee una sola vez, fuera de la ventana, en lugar de una vez por cada lista que muestra, para que los archivos grandes respondan mejor.
+- Cerrar un documento libera su memoria.
+- Los documentos se abren más rápido, y las vistas previas de la página de inicio nunca descargan un archivo guardado solo en iCloud.</description>
+      <enclosure url="https://github.com/gabandres/inkvolt/releases/download/pdf-mac-v1.15.0/Inkvolt-PDF-1.15.0.dmg" length="43324215" type="application/octet-stream" sparkle:edSignature="dobM1AD/lbOswDno8bvlJ/MHXowLgaBdLepFVJ2g8JolxlXqrra/YT7llYVQcN3708ME5uohe4IM+00P8dDZAw==" />
+    </item>
+    <item>
       <title>Inkvolt PDF 1.14.0</title>
       <pubDate>Sat, 28 Nov 2026 11:06:39 GMT</pubDate>
       <sparkle:version>1.14.0</sparkle:version>
