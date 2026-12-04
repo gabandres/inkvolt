@@ -221,6 +221,7 @@ public enum DemoStackSide: Sendable { case fronts, backs }
 public final class DemoScanSetup: Sendable {
     private let state = Shared((batch: false, photos: false, lid: false, stack: DemoStackSide?.none, form: false))
     private let held = Shared(Int?.none)
+    private let fed = Shared(Int?.none)
 
     /// The glass's page now: one laid there by `hold` (`--report`), photos, the punched form (a scan that drops a color or
     /// removes holes), the sheet on the lid, or the letter.
@@ -239,9 +240,13 @@ public final class DemoScanSetup: Sendable {
     public var paperOnLid: Bool { state.withLock { $0.lid } }
     public var stackSide: DemoStackSide? { state.withLock { $0.stack } }
 
-    /// The feeder's pages now: a turned stack's pass, a batch, or its three pages.
+    /// Puts `count` pages in the feeder whatever the scan asks for, its three pages over and over (`--perf-pages`); nil: as it asks.
+    public func feed(_ count: Int?) { fed.withLock { $0 = count.map { min(max($0, 1), 1000) } } }
+
+    /// The feeder's pages now: `feed`'s, a turned stack's pass, a batch, or its three pages.
     public var feederPages: [Int] {
-        switch stackSide {
+        if let count = fed.withLock({ $0 }) { return (0..<count).map { DemoScan.feeder[$0 % DemoScan.feeder.count] } }
+        return switch stackSide {
         case .fronts: DemoScan.stackFronts
         case .backs: DemoScan.stackBacks
         case nil: feederBatch ? DemoScan.batch : DemoScan.feeder

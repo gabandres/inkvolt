@@ -135,8 +135,10 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var fleet = FleetPageModel(app: self)
     /// What Bonjour sees now, listed or not (Add a printer offers the removed ones).
     @ObservationIgnored private var nearby: [DiscoveredPrinter] = []
-    /// Bumped whenever the alert tracker changes (it isn't observable itself).
+    /// Bumped whenever what the menu bar shows of the alert tracker changes (it isn't observable itself).
     private var alertRevision = 0
+    /// What the menu bar showed of the alerts when `alertRevision` last moved: each printer's level and problem, then the icon's.
+    @ObservationIgnored private var alertsShown: [String] = []
     /// What the printers' hand-off to Inkvolt PDF last wrote.
     @ObservationIgnored private var handedOff: SuitePrinters?
     @ObservationIgnored private var handOffLater: Task<Void, Never>?
@@ -153,6 +155,7 @@ final class AppModel {
     static let logReadLimit = 100
 
     init(demo: Bool) {
+        Perf.mark("model")
         isDemo = demo
         let signal = LocalNetworkSignal()
         self.signal = signal
@@ -205,6 +208,7 @@ final class AppModel {
         if CupsQueues.isQueueId(selected) { wantedQueue = selected }
         selectedID = printers.first { $0.id.caseInsensitiveCompare(selected ?? "") == .orderedSame }?.id ?? printers.first?.id
         printLogOn = printLog.on
+        Perf.mark("model made")
     }
 
     /// `~/Library/Containers/<bundle id>/Data/Library/Application Support/InkvoltPrint/state.json` in the sandbox.
@@ -258,8 +262,15 @@ final class AppModel {
         started = true
         for p in printers { p.start() }
         if !isDemo {
-            ScanRecoveryStore.discardEmpty(Self.scansFolder.path)
-            leftOverScans = ScanRecoveryStore.findLeftOver(Self.scansFolder.path)
+            // Scans a run left, looked for on a worker (folders listed, lists read): offered on their Scan tab once found.
+            let folder = Self.scansFolder.path
+            Task { [weak self] in
+                let found = await offPool { () -> [LeftOverScan] in
+                    ScanRecoveryStore.discardEmpty(folder)
+                    return ScanRecoveryStore.findLeftOver(folder)
+                }
+                self?.leftOverScans += found
+            }
             _ = scanStore
         }
         ticking = Task { [weak self] in
@@ -1010,7 +1021,13 @@ final class AppModel {
                 Notifier.post(title: title, body: text, printer: jobs[0].uuid, job: true)
             }
         }
-        alertRevision += 1
+        // Every reading of every printer comes through here: the menu bar's icon and menu are worked out again only when what
+        // they show of the alerts changed.
+        let now = printers.map { "\($0.id) \(tracker.level($0.id)) \(tracker.problem($0.id) ?? "")" } + ["\(tracker.overall)"]
+        if now != alertsShown {
+            alertsShown = now
+            alertRevision += 1
+        }
         let shown = tracker.shown()
         if shown != store.current.shownAlerts { store.change { $0.shownAlerts = shown } }
     }

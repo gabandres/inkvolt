@@ -74,6 +74,16 @@ public final class ScanRecoveryStore: @unchecked Sendable {
     private let run: RunFolder
     private let gate = NSLock()
     private var ended = false
+    /// `keepSoon` and `forgetSoon`'s worker (Windows' `ScanKeeper` queue): one at a time, off the main thread.
+    private let lane = DispatchQueue(label: "inkvolt.scan-recovery", qos: .utility)
+    /// What the worker does next, by printer: only the newest list (or its forgetting) of each.
+    private var waiting: [String: Waiting] = [:]
+    private let waitingGate = NSLock()
+
+    private enum Waiting {
+        case keep(KeptScan, @Sendable (String) -> [UInt8])
+        case forget
+    }
 
     private init(_ run: RunFolder) { self.run = run }
 
@@ -108,6 +118,37 @@ public final class ScanRecoveryStore: @unchecked Sendable {
             }
             try RunFolder.writeAtomic(Self.listPath(run.path, scan.printerId), Array(try Self.encoder.encode(scan)))
             Self.deleteUnlisted(run.path)
+        }
+    }
+
+    /// `keep` on the worker, off the caller's thread (the main thread, which keeps the list on each change of the review): a
+    /// list asked for while an older one of the same printer still waits replaces it, so a scan of many pages is few writes.
+    public func keepSoon(_ scan: KeptScan, jpeg: @escaping @Sendable (String) -> [UInt8]) { enqueue(scan.printerId, .keep(scan, jpeg)) }
+
+    /// `forget` on the worker, after the printer's lists asked for before it.
+    public func forgetSoon(_ printerId: String) { enqueue(printerId, .forget) }
+
+    /// Waits until what `keepSoon` and `forgetSoon` were asked so far is done.
+    public func flush() { lane.sync {} }
+
+    private func enqueue(_ printerId: String, _ work: Waiting) {
+        let start: Bool = waitingGate.withLock {
+            let idle = waiting.isEmpty
+            waiting[printerId] = work
+            return idle
+        }
+        guard start else { return } // the worker's next turn takes it
+        lane.async { [self] in
+            let work: [String: Waiting] = waitingGate.withLock {
+                defer { waiting = [:] }
+                return waiting
+            }
+            for (printerId, w) in work {
+                switch w {
+                case .keep(let scan, let jpeg): try? keep(scan, jpeg: jpeg)
+                case .forget: forget(printerId)
+                }
+            }
         }
     }
 
@@ -148,8 +189,10 @@ public final class ScanRecoveryStore: @unchecked Sendable {
         for folder in RunFolder.leftOver(root) where lists(folder).isEmpty { RunFolder.delete(folder) }
     }
 
-    /// Ends the run leaving the scans for the next start, as a crash would (the Mac shutting down, tests).
+    /// Ends the run leaving the scans for the next start, as a crash would (the Mac shutting down, tests): what `keepSoon` was
+    /// asked first.
     public func keepForNextStart() {
+        flush()
         gate.withLock {
             ended = true
             run.abandon()

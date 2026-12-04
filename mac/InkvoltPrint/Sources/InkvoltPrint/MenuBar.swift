@@ -9,6 +9,7 @@ struct MenuBarMenu: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = Perf.drawn("menu")
         let lines = model.menuLines.enumerated()
             .sorted { $0.element.line.level != $1.element.line.level ? $0.element.line.level > $1.element.line.level : $0.offset < $1.offset }
             .map(\.element)
@@ -73,6 +74,7 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        let _ = Perf.drawn("menu bar icon")
         Image(nsImage: MenuBarIcon.image(model.overall))
             .onAppear {
                 let open = openWindow
@@ -93,7 +95,17 @@ enum MenuBarIcon {
         }
     }
 
-    static func image(_ level: AlertLevel) -> NSImage {
+    /// Each level's icon, made once: the same image each time the label is worked out, so the status item isn't redrawn.
+    @MainActor private static var made: [AlertLevel: NSImage] = [:]
+
+    @MainActor static func image(_ level: AlertLevel) -> NSImage {
+        if let image = made[level] { return image }
+        let image = draw(level)
+        made[level] = image
+        return image
+    }
+
+    private static func draw(_ level: AlertLevel) -> NSImage {
         let config = NSImage.SymbolConfiguration(pointSize: 15, weight: .regular)
         let description: String
         let badgeName: String?

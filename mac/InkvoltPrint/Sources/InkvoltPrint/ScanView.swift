@@ -20,6 +20,7 @@ struct ScanView: View {
 
     // One statement a modifier or two: as one expression it took Xcode's type checker past the 150 ms limit.
     var body: some View {
+        let _ = Perf.drawn("scan tab")
         let loading = content.task { await scan.load() }
         let withCrop = loading.sheet(item: croppingTarget) { (target: CropTarget) in cropSheet(target) }
         let withPhotos = withCrop.sheet(item: photosTarget) { (target: CropTarget) in photosSheet(target) }
@@ -73,8 +74,8 @@ struct ScanView: View {
     private var pages: some View {
         VStack(spacing: 0) {
             ForEach(leftOver, id: \.listPath) { left in
-                RestoreBanner(left: left) {
-                    scan.restore(left)
+                RestoreBanner(left: left, canRestore: scan.canRestore) {
+                    Task { await scan.restore(left) }
                     app.leftOverScans.removeAll { $0.listPath == left.listPath }
                 } discard: {
                     ScanRecoveryStore.remove(left)
@@ -268,6 +269,8 @@ struct TextLanguagePicker: View {
 
 private struct RestoreBanner: View {
     let left: LeftOverScan
+    /// Off while a scan or save runs: its pages would land in that review.
+    let canRestore: Bool
     let restore: () -> Void
     let discard: () -> Void
 
@@ -283,6 +286,7 @@ private struct RestoreBanner: View {
                   systemImage: "clock.arrow.circlepath")
             Spacer()
             Button("Restore") { restore() }
+                .disabled(!canRestore)
             Button("Discard") { discard() }
         }
         .padding(10)
@@ -300,10 +304,10 @@ private struct PageGrid: View {
     var body: some View {
         ScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], spacing: 14) {
-                let starts = scan.pages.fileStarts
-                ForEach(scan.pages.pages) { page in
-                    PageTile(scan: scan, page: page, file: starts[page.id] ?? 0, cropping: $cropping, photos: $photos, cleaning: $cleaning,
-                             joining: $joining)
+                let starts = scan.pages.fileStarts, count = scan.pages.pages.count, keepSeparators = scan.pages.keepSeparators
+                ForEach(Array(scan.pages.pages.enumerated()), id: \.element.id) { (i: Int, page: ScannedPage) in
+                    PageTile(scan: scan, page: page, number: i + 1, isLast: i + 1 == count, keepSeparators: keepSeparators,
+                             file: starts[page.id] ?? 0, cropping: $cropping, photos: $photos, cleaning: $cleaning, joining: $joining)
                 }
             }
             .padding(14)
@@ -311,9 +315,14 @@ private struct PageGrid: View {
     }
 }
 
+/// One page of the review. What it shows of the others (its number, whether it's last, separators kept) comes from the grid,
+/// and its thumbnail from its own `PageThumbnail`: a change to another page doesn't redraw it.
 private struct PageTile: View {
     let scan: ScanModel
     let page: ScannedPage
+    let number: Int
+    let isLast: Bool
+    let keepSeparators: Bool
     /// The file this page starts (0: none, or only one file).
     let file: Int
     @Binding var cropping: String?
@@ -325,10 +334,10 @@ private struct PageTile: View {
     @Binding var joining: String?
 
     var body: some View {
-        let number = scan.pages.number(page.id) ?? 0
+        let _ = Perf.drawn("page tile")
         VStack(spacing: 6) {
             ZStack {
-                if let image = scan.thumbnails[page.id] {
+                if let image = scan.thumbnail(page.id).image {
                     Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                         .shadow(radius: 1)
                         .overlay { if let photos = page.photos, !photos.isEmpty { PhotoBoxes(photos: photos) } }
@@ -337,7 +346,7 @@ private struct PageTile: View {
                 }
             }
             .frame(height: 200)
-            .opacity(page.skipped || (page.isSeparator && !scan.pages.keepSeparators) ? 0.35 : 1)
+            .opacity(page.skipped || (page.isSeparator && !keepSeparators) ? 0.35 : 1)
             .onTapGesture(count: 2) { if page.photos != nil { photos = page.id } else { cropping = page.id } }
             HStack(spacing: 4) {
                 if file > 0 {
@@ -378,7 +387,7 @@ private struct PageTile: View {
             }
             Button("Clean Up…") { cleaning = page.id }
             Button("Join with the Next Page…") { joining = page.id }
-                .disabled(number >= scan.pages.pages.count || page.isSeparator || page.photos != nil)
+                .disabled(isLast || page.isSeparator || page.photos != nil)
             if page.photos != nil {
                 Button("Photos…") { photos = page.id }
                 Button("Find Photos Again") { Task { await scan.findPhotosAgain(page.id) } }
@@ -394,7 +403,7 @@ private struct PageTile: View {
             }
             Divider()
             Button("Move Earlier") { scan.move(page.id, by: -1) }.disabled(number <= 1)
-            Button("Move Later") { scan.move(page.id, by: 1) }.disabled(number >= scan.pages.pages.count)
+            Button("Move Later") { scan.move(page.id, by: 1) }.disabled(isLast)
             Divider()
             if page.skipped { Button("Keep") { scan.keepPage(page.id) } } else { Button("Don't Save") { scan.skipPage(page.id) } }
             Button("Delete", role: .destructive) { scan.delete(page.id) }

@@ -6,6 +6,9 @@ versión ya tiene esa localización en App Store Connect). Los mismos encabezado
 línea en inglés: cada línea que se agregue a WHATS-NEW.md necesita aquí su español (`PdfStringsTests` lo comprueba).
 
 ## Next
+- Escanear muchas páginas es más fluido: la revisión del escaneo sigue el ritmo de las páginas que llegan del alimentador, la vista previa de cada página ocupa un tercio de la memoria, y esa memoria vuelve a tu Mac cuando guardas o borras las páginas.
+- La ventana ya no espera mientras se guardan los ajustes y los escaneos sin guardar, ni mientras se buscan y recuperan los escaneos que quedaron de antes de un cierre inesperado.
+- Menos trabajo en la barra de menús: su ícono y su menú cambian solo cuando cambia la alerta de una impresora.
 
 ## 1.5.0
 - Escanear en blanco y negro: la opción Color ofrece Blanco y negro cuando el escáner lo ofrece, y guarda esas páginas en blanco y negro para un PDF mucho más pequeño.

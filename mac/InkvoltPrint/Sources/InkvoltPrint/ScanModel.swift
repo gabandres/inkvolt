@@ -19,6 +19,12 @@ enum ScanFormat: String, CaseIterable, Identifiable {
     }
 }
 
+/// One scanned page's thumbnail in the review, observed by that page's tile alone (`ScanModel.thumbnail`).
+@MainActor @Observable
+final class PageThumbnail {
+    var image: NSImage?
+}
+
 /// One printer's Scan tab (the Windows app's `ScanViewModel`, eSCL part): the settings its scanner offers, scanning page by
 /// page, the review (turn, crop, straighten, skip blank pages, reorder, delete), and saving where the user picks. The pages
 /// are kept in the recovery folder as they change, so a crash doesn't lose them.
@@ -95,9 +101,26 @@ final class ScanModel {
     }
 
     private(set) var pages = ScanPages()
-    private(set) var thumbnails: [String: NSImage] = [:]
+    /// The pages' thumbnails, each observed by its own tile: one landing redraws that tile, not every tile in the review (a
+    /// feeder's pages each redrew all of them, twice).
+    @ObservationIgnored private var thumbs: [String: PageThumbnail] = [:]
+
+    /// The thumbnails made so far, by page (`--report`).
+    var thumbnails: [String: NSImage] { thumbs.compactMapValues(\.image) }
+
+    /// A page's thumbnail, empty until it's made.
+    func thumbnail(_ id: String) -> PageThumbnail {
+        if let made = thumbs[id] { return made }
+        let made = PageThumbnail()
+        thumbs[id] = made
+        return made
+    }
     private(set) var isScanning = false
     private(set) var isSaving = false
+    /// A left-over scan being read back (`restore`).
+    private(set) var isRestoring = false
+    /// Left-over pages go back only into a review nothing is scanning into or saving from.
+    var canRestore: Bool { !isScanning && !isSaving && !isRestoring }
     /// What scanning or saving is doing, or what it did.
     private(set) var status = ""
     private(set) var problem: String?
@@ -947,7 +970,7 @@ final class ScanModel {
         savedParts.clear()
         pages.delete(id)
         images[id] = nil
-        thumbnails[id] = nil
+        thumbs[id] = nil
         paperEdges[id] = nil
         keep()
         status = pages.summary
@@ -975,7 +998,7 @@ final class ScanModel {
         pages = ScanPages()
         images = [:]
         origins = [:]
-        thumbnails = [:]
+        thumbs = [:]
         paperEdges = [:]
         if !undoSteps.isEmpty {
             undoSteps = []
@@ -983,7 +1006,21 @@ final class ScanModel {
         }
         problem = nil
         status = ""
-        app.scanStore?.forget(printer.id)
+        app.scanStore?.forgetSoon(printer.id)
+        giveBackSoon()
+    }
+
+    @ObservationIgnored private var givingBack: Task<Void, Never>?
+
+    /// The pages' memory given back to macOS once they're dropped (saved or cleared), as Windows collects after a scan: malloc
+    /// keeps the freed pages for reuse, so a review's worth stayed in the app's footprint. Two seconds later, so the page work
+    /// still landing lets go first.
+    private func giveBackSoon() {
+        givingBack?.cancel()
+        givingBack = Task {
+            guard (try? await Task.sleep(for: .seconds(2))) != nil else { return }
+            _ = await offPool { malloc_zone_pressure_relief(nil, 0) }
+        }
     }
 
     /// The page with its edits, for the crop view: its filters too, so the crop goes on the page as it is.
@@ -1004,48 +1041,76 @@ final class ScanModel {
         status = pages.summary
     }
 
+    /// A thumbnail's longer side in pixels: the tile is 200 points high, so this is sharp on a Retina screen (520 held 1.4 MB
+    /// a page, 400 holds 0.5 MB).
+    nonisolated static let thumbnailPixels = 400
+
     private func refreshThumbnail(_ id: String) {
         guard let jpeg = images[id], let page = pages.page(id) else { return }
         let (edits, dpi) = (page.edits, page.dpi)
         Task {
-            let image: CGImage? = await offPool { try? ScanImaging.render(jpeg, edits, maxPixels: 520, dpi: dpi) }
+            let image: CGImage? = await offPool { try? ScanImaging.render(jpeg, edits, maxPixels: Self.thumbnailPixels, dpi: dpi) }
             guard let image, pages.page(id)?.edits == edits else { return } // a later edit's thumbnail wins
-            thumbnails[id] = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+            thumbnail(id).image = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         }
     }
 
-    /// The recovery folder gets the page list (and any page not written yet) each time it changes.
+    /// The recovery folder gets the page list (and any page not written yet) each time it changes, written by its worker (a
+    /// feeder's pages, each written on the main thread with the list read back, held the review up as it filled).
     private func keep() {
         if showsSaveName && !saveNameEdited && !isScanning { Task { await fillSaveName() } } // the first page may have changed
         guard let store = app.scanStore else { return }
         if pages.isEmpty {
-            store.forget(printer.id)
+            store.forgetSoon(printer.id)
             return
         }
         let kept = pages.kept(printerId: printer.id, printerName: printer.name, ocr: format == .searchablePdf, now: Date())
         let images = images
-        try? store.keep(kept) { images[$0] ?? [] }
+        store.keepSoon(kept) { images[$0] ?? [] }
     }
 
-    /// Pages a run that didn't end cleanly left for this printer: back into the review.
-    func restore(_ left: LeftOverScan) {
-        var restored = ScanPages(restoring: left.scan)
-        for p in restored.pages {
-            if let data = FileManager.default.contents(atPath: left.pagePath(KeptPage(p.id, dpi: p.dpi, ocr: false))) {
-                images[p.id] = [UInt8](data)
-            } else {
-                restored.delete(p.id)
+    /// Pages a run that didn't end cleanly left for this printer: read on a worker (on the main thread a feeder's worth held
+    /// the window up), then back into the review; the left-over copy goes once the run's own has them. A scan or save that
+    /// started while they were read keeps its review: the copy stays and its banner comes back (as Windows' `RestoreAsync`).
+    func restore(_ left: LeftOverScan) async {
+        guard canRestore else { offerAgain(left); return }
+        isRestoring = true
+        defer { isRestoring = false }
+        let (restored, read): (ScanPages, [String: [UInt8]]) = await offPool {
+            var restored = ScanPages(restoring: left.scan)
+            var read: [String: [UInt8]] = [:]
+            for p in restored.pages {
+                if let data = FileManager.default.contents(atPath: left.pagePath(KeptPage(p.id, dpi: p.dpi, ocr: false))) {
+                    read[p.id] = [UInt8](data)
+                } else {
+                    restored.delete(p.id)
+                }
             }
+            return (restored, read)
         }
+        guard !isScanning && !isSaving else { offerAgain(left); return }
         if pages.isEmpty { pages.keepSeparators = keepSeparators }
         for var p in restored.pages {
-            p.tooLargeToEdit = images[p.id].map(Self.tooLargeToEdit) ?? false
+            guard let jpeg = read[p.id] else { continue }
+            images[p.id] = jpeg
+            p.tooLargeToEdit = Self.tooLargeToEdit(jpeg)
             pages.add(p)
         }
-        ScanRecoveryStore.remove(left)
         keep()
-        for p in pages.pages { refreshThumbnail(p.id) }
+        let store = app.scanStore
+        _ = await offPool { () -> Bool in
+            store?.flush() // kept in this run's folder first
+            ScanRecoveryStore.remove(left)
+            return true
+        }
+        for p in restored.pages { refreshThumbnail(p.id) }
         status = pages.summary
+    }
+
+    /// The Restore banner back for a left-over scan not put back (its copy is still on disk).
+    private func offerAgain(_ left: LeftOverScan) {
+        guard !app.leftOverScans.contains(where: { $0.listPath == left.listPath }) else { return }
+        app.leftOverScans.append(left)
     }
 
     /// The skew the page check measures on the page as it would be saved (0 when straightening worked); for `--report`.
@@ -1579,7 +1644,7 @@ extension ScanModel {
         refreshThumbnail(id)
         recordUndo(String(localized: "Join pages \(n1) and \(n2)")) { model in
             model.pages.unjoin(id, halves: done.halves, at: done.at)
-            model.thumbnails[id] = nil
+            model.thumbs[id]?.image = nil
             return done.halves.map(\.id)
         }
         status = String(localized: "Pages \(n1) and \(n2) joined into one.")

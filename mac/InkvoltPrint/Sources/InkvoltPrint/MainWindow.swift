@@ -16,6 +16,7 @@ struct MainWindow: View {
     }
 
     var body: some View {
+        let _ = Perf.drawn("window")
         @Bindable var model = model
         NavigationSplitView {
             VStack(spacing: 0) {
@@ -119,6 +120,7 @@ struct PrinterRow: View {
     @State private var settingSnmp = false
 
     var body: some View {
+        let _ = Perf.drawn("row")
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             StatusDot(tone: printer.tone)
             VStack(alignment: .leading, spacing: 2) {

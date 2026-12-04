@@ -127,10 +127,12 @@ private struct TextOnly: Decodable {
 }
 
 /// The state, shared by the app and the TLS handshakes that store certificate pins (from any thread), and its file: saved
-/// whole, atomically, after each change. In memory only when there's no file (demo mode).
+/// whole, atomically, after each change, encoded and written off the caller's thread (`StateFileWriter`; `flush` before
+/// quitting). In memory only when there's no file (demo mode).
 public final class StateStore: Sendable {
     private let state: Mutex<PrintState>
     private let file: URL?
+    private let writer: StateFileWriter<PrintState>?
 
     /// Loads `file`; a missing or unreadable file starts empty (an unreadable one is kept aside as `.bad`).
     public init(file: URL?) {
@@ -145,13 +147,19 @@ public final class StateStore: Sendable {
             }
         }
         state = Mutex(loaded)
+        writer = file.map { file in StateFileWriter(write: { try Self.save($0, to: file) }, log: { _ in }) }
     }
 
     /// In memory only, starting from `state`.
     public init(memory state: PrintState) {
         file = nil
+        writer = nil
         self.state = Mutex(state)
     }
+
+    /// Waits, at most `timeout` seconds, until every change so far is in the file. False: still writing.
+    @discardableResult
+    public func flush(_ timeout: Double = 2) -> Bool { writer?.flush(timeout) ?? true }
 
     public var isInMemory: Bool { file == nil }
 
@@ -162,25 +170,21 @@ public final class StateStore: Sendable {
     /// Changes the state and saves it when it changed.
     @discardableResult
     public func change<T: Sendable>(_ body: (inout PrintState) -> T) -> T {
-        let (result, data): (T, Data?) = state.withLock { s in
+        state.withLock { s in
             let before = s
             let result = body(&s)
-            return (result, s == before ? nil : encode(s))
+            // Handed over under the lock, so the writer always holds the newest of two changes made at once.
+            if s != before { writer?.write(s) }
+            return result
         }
-        if let data, let file { write(data, to: file) }
-        return result
     }
 
-    private func encode(_ s: PrintState) -> Data? {
+    private static func save(_ s: PrintState, to file: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try? encoder.encode(s)
-    }
-
-    // Two saves may race; each writes a whole state, so the file is always one of them (the next change writes the latest).
-    private func write(_ data: Data, to file: URL) {
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        let data = try encoder.encode(s)
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try data.write(to: file, options: .atomic)
     }
 
     // MARK: Printers

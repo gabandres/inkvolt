@@ -8,9 +8,16 @@ import PrintMac
 @main
 enum Launch {
     static func main() {
+        MainActor.assumeIsolated { Perf.mark("main") }
         let args = Array(CommandLine.arguments.dropFirst())
         if FleetCommand.isFor(args) { exit(MainActor.assumeIsolated { StatusCommand.run(args) }) }
-        if BatchPrintCommandLine.isCommand(args) { exit(MainActor.assumeIsolated { PrintCommand.run(args) }) }
+        if BatchPrintCommandLine.isCommand(args) {
+            exit(MainActor.assumeIsolated {
+                let code = PrintCommand.run(args)
+                AppModel.shared.store.flush() // the places it remembered, written off this thread, on disk first
+                return code
+            })
+        }
         // `--preset` with a copy already running: it goes there (the Dock's and Windows' jump list's way in), and this ends.
         if MainActor.assumeIsolated({ AppCommands.handOver(args) }) { exit(0) }
         // The command line's files are read by the app itself (`AppCommands.openFromCommandLine`, with their `--queue`), not

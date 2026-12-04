@@ -1194,6 +1194,20 @@ Ported test-first from the .NET tests (same names in lower camel case); PrintCor
 - The app icon shows where the Windows app has it: the sidebar's header, the About panel (macOS's standard one, with
   credits), plus the empty list. The menu bar item is the Inkvolt mark as a template glyph with a status badge, not the
   colour icon (menu bar items are monochrome).
+- The performance pass (Windows 1.12.0's, 2026-12-03), measured with `--perf` (README): what applies is mirrored, the rest
+  already was or has no Mac twin. Mirrored: the state file encoded and written off the main thread (`StateFileWriter`, its
+  Windows tests; `StateStore.flush` when quitting and after `print`); unsaved scans kept on disk by a worker
+  (`ScanRecoveryStore.keepSoon`/`forgetSoon`, the newest list of each printer winning: Windows' `ScanKeeper` queue, in
+  PrintCore so a test reaches it), left-over scans looked for and read off the main thread; a scan's memory given back once
+  its pages are saved or cleared (`malloc_zone_pressure_relief` two seconds later, where Windows runs a compacting
+  collection). Mac only: each review tile observes its own thumbnail (`PageThumbnail`; every tile read the whole dictionary,
+  416 tile bodies for 24 pages), thumbnails 400 pixels instead of 520 (the tile is 200 points high), and the menu bar's icon
+  and menu worked out again only when what they show of the alerts changes (the icon made once per level). Already so on
+  the Mac: printers and discovery start from the app delegate with nothing blocking the first frame (Swift has no JIT, so
+  ReadyToRun has no twin), libcups on its own serial queue, Bonjour and USB plug-ins by notification, page work bounded
+  (`offPool`: cores - 1), the window-closed polling (`AlertPolling`, `QueueNoticePolling`: no queue notices while closed, the
+  queue list every 60 s): on the build Mac with its real printer, the menu bar idled at 0.08 % processor and 0.7 wake-ups a
+  second before the pass.
 
 Decided for Inkvolt Print: the bundle ID is `com.bermudezsystems.InkvoltPrint`, on the Inkvolt mobile apps' team
 (AE6TTXW92K); development builds are signed with the team's Apple Development certificate ("Open decisions" below); App

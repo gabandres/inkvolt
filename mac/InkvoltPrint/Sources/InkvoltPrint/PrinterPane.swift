@@ -24,6 +24,7 @@ struct PrinterPane: View {
     }
 
     var body: some View {
+        let _ = Perf.drawn("pane")
         let leftOver: [LeftOverScan] = leftOverScans
         Group {
             if tab == .scan && (printer.canScan || !leftOver.isEmpty) {
