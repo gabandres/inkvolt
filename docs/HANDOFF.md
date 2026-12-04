@@ -5,6 +5,18 @@ the Mac machines and where the keys are backed up: `mac/docs/NEW-MAC.md`; what t
 
 ## Current state
 
+- **Inkvolt PDF for Mac 1.15.0 and Inkvolt Print for Mac 1.6.0, the Mac performance pass, 2026-12-04.** PDF for Mac
+  (Windows 1.21.0 ported): spell check only on typed text, in its own language (TextLanguage, EditedRanges); PdfCore
+  `DocumentViews` reads once per content on the edit's worker; a closed document is freed (WindowHub, 721 -> 232 MB);
+  faster open (Read Aloud voices on first use, start-page previews via `openPreview`, iCloud-only files not downloaded);
+  `--only-perf`. Released: DMG notarized, appcast, GitHub pdf-mac-v1.15.0 (not Latest), cask, website. Print for Mac:
+  `--perf`, settings and unsaved scans written by workers, left-over scans found off the main thread, page tiles redrawn
+  only when changed (100-page scan 1,632 -> 35), menu bar idle with no redraws, Restore off while a scan or save runs
+  (500f7a6f). Build 11 submitted 2026-12-04, WAITING_FOR_REVIEW; after approval: tag `print-mac-v1.6.0` on 54ce340b
+  and the website's Print for Mac version (a daily scheduled check in the session that released it does both).
+  What's New went out in English only (no es-MX localization on 1.6.0 in App Store Connect).
+  - **A person must check:** Print for Mac's Restore button greyed out during a scan or a save; PDF for Mac's
+    "Check spelling as I type" takes effect only on an editor opened after it is turned on (review nit, left).
 - **Inkvolt Print for Windows 1.12.0, its performance pass, Published 2026-12-03.** Printers and discovery start after
   the first frame, the notification area relists every 5 min (a device watcher still shows a plugged-in printer at once),
   Windows-only printers every 30 s while minimized, ReadyToRun, scan pages decoded off the UI thread (at most 4 at once,
