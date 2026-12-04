@@ -1,8 +1,8 @@
 # Speed on huge files: Inkvolt PDF for Mac
 
-Made by `mac/tools/bench` (README.md) on 2026-11-28: **Mac17,3, Apple M5, 10 cores, 16 GB, macOS 27.2.1**. The medians of 3 runs, each in a fresh process, over PdfCore in a release build.
+Made by `mac/tools/bench` (README.md) on 2026-12-04: **Mac17,3, Apple M5, 10 cores, 16 GB, macOS 27.2.1**. The medians of 3 runs, each in a fresh process, over PdfCore in a release build.
 
-- release 1.14.0 prep, 2026-11-28; build Mac idle but for this run
+- release 1.15.0 prep, 2026-12-04; build Mac idle but for this run
 
 ## The corpus
 
@@ -20,14 +20,14 @@ The same pages as Windows' (`pdf/tools/bench`: the same generator, seeds and wor
 | Measure | Target | `text.pdf` | `scan.pdf` | `drawings.pdf` | `comments.pdf` |
 |---|---|---|---|---|---|
 | Pages |  | 5,000 | 500 | 400 | 250 |
-| First page (read + open + render) | < 1 s | 0.03 s pass | 0.08 s pass | 0.22 s pass | 0.11 s pass |
-|   of which: read the file / open / render |  | 0 / 24 / 5 ms | 37 / 24 / 15 ms | 48 / 33 / 140 ms | 0 / 101 / 9 ms |
-| Scrolling proxy: 20 pages after a cold open, ms/page (slowest) | no page > 200 ms | 1 ms (5) pass | 14 ms (15) pass | 143 ms (151) pass | 4 ms (8) pass |
-|   the same pages again, engine still holding them: ms/page |  | 0 ms | 5 ms | 92 ms | 3 ms |
-| Find a word across all pages | < 5 s | 0.32 s pass ("lantern": 11,011 hits) | 0.00 s pass ("lantern": 0 hits) | 4.29 s pass ("detail": 80 hits) | 0.04 s pass ("lantern": 579 hits) |
+| First page (read + open + render) | < 1 s | 0.03 s pass | 0.08 s pass | 0.24 s pass | 0.12 s pass |
+|   of which: read the file / open / render |  | 0 / 23 / 6 ms | 38 / 27 / 16 ms | 52 / 36 / 147 ms | 0 / 112 / 10 ms |
+| Scrolling proxy: 20 pages after a cold open, ms/page (slowest) | no page > 200 ms | 1 ms (5) pass | 16 ms (16) pass | 149 ms (153) pass | 5 ms (9) pass |
+|   the same pages again, engine still holding them: ms/page |  | 0 ms | 6 ms | 97 ms | 3 ms |
+| Find a word across all pages | < 5 s | 0.35 s pass ("lantern": 11,011 hits) | 0.00 s pass ("lantern": 0 hits) | 4.77 s pass ("detail": 80 hits) | 0.04 s pass ("lantern": 579 hits) |
 |   threads reading text |  | 8 | 8 | 8 | 8 |
-|   a second search ("harbor"), from what the first remembered |  | 0.29 s | 0.00 s | 0.00 s | 0.00 s |
-| Comment list ready | < 2 s | 0.01 s pass (0 comments) | 0.01 s pass (0 comments) | 0.01 s pass (0 comments) | 0.14 s pass (10,000 comments) |
+|   a second search ("harbor"), from what the first remembered |  | 0.33 s | 0.00 s | 0.00 s | 0.00 s |
+| Comment list ready | < 2 s | 0.01 s pass (0 comments) | 0.01 s pass (0 comments) | 0.01 s pass (0 comments) | 0.16 s pass (10,000 comments) |
 | Peak resident memory | < 1.5 GB | 0.16 GB pass | 0.96 GB pass | 1.32 GB pass | 0.15 GB pass |
 
 ## What missed
