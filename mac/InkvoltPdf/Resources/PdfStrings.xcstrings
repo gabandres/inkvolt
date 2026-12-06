@@ -22430,6 +22430,17 @@
         }
       }
     },
+    "Draw comments and fields into the pages for good": {
+      "extractionState": "manual",
+      "localizations": {
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Integra comentarios y campos en las páginas"
+          }
+        }
+      }
+    },
     "Add fields that others can fill in": {
       "extractionState": "manual",
       "localizations": {

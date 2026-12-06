@@ -7,6 +7,9 @@ their Spanish, line for line, shown when the app runs in Spanish: an English lin
 
 ## Next
 
+## 1.15.1
+- Flatten is on the toolbar: Fill & Sign › Flatten… draws your comments and filled-in fields into the pages, so the form can be sent as it is and nobody can change it.
+
 ## 1.15.0
 - Spell check checks the words you type, in the language you type them in: Spanish typed in a form with the app in English is no longer marked wrong, and opening a field that already has text in it doesn't check that text again.
 - After each change (a field filled, a comment added, an undo), Inkvolt PDF reads the document once, away from the window, instead of once for each list it shows, so large files stay responsive.

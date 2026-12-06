@@ -25,6 +25,9 @@ struct CommandBarTests {
         #expect(split.map(\.id) == ["Edit", "Convert", "Comment", "FillSign", "Organize", "Protect", "ScanOcr"])
         #expect(split.map(\.main.id) == ["EditContent", "ExportWord", "Highlight", "AddSignature", "Organize", "ProtectPassword", "RecognizeText"])
         #expect(CommandBar.group(CommandBar.pointer)?.hasMainJob == false)
+        // Flatten ends Fill & Sign, where a filled form is finished (PDF-XChange's Form › Flatten), in a section of its own.
+        #expect(CommandBar.group("FillSign")?.items.last?.id == "Flatten")
+        #expect(CommandBar.group("FillSign")?.items.last?.startsSection == true)
     }
 
     @Test func DrawSitsInCommentAndRedactInProtect() {

@@ -135,7 +135,9 @@ public static class CommandBarLayout
              new("ToolAddText", "\uE8D2", "A", PdfStrings.Bar_AddTextDesc, StartsSection: true),
              new("ToolCheck", "\uE73E", "K", PdfStrings.Bar_CheckDesc),
              new("ToolCross", "\uE711", "X", PdfStrings.Bar_CrossDesc),
-             new("PrepareForm", "\uE8A9", Description: PdfStrings.Bar_PrepareFormDesc, StartsSection: true)], "\uE76D"),
+             new("PrepareForm", "\uE8A9", Description: PdfStrings.Bar_PrepareFormDesc, StartsSection: true),
+             // A filled form finished for sending (PDF-XChange's Form › Flatten): the same dialog as Organize › Flatten.
+             new("Flatten", "\uE81E", Description: PdfStrings.Bar_FlattenDesc, StartsSection: true)], "\uE76D"),
         new("Organize", PdfStrings.Bar_Organize, 70,
             [new("Organize", "\uE8B3", Description: PdfStrings.Bar_OrganizeDesc),
              new("InsertPages", "\uE8B5", Description: PdfStrings.Bar_InsertPagesDesc),

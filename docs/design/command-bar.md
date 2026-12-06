@@ -71,7 +71,7 @@ existing shortcut, shown by the menu.
 | Edit (E70F) | Edit Text & Images: the tool turns on | Add Image (I), Add Link (N) · Header & Footer, Watermark |
 | Convert (EDE1) | **Word (.docx)**: see below | Excel (.xlsx), PowerPoint (.pptx) · Plain text, Web page (at once too) · Images…, PDF/A for archiving… |
 | Comment (E90A) | Highlight the selection (Ctrl+Shift+H); with no selection, the highlighter tool | Underline, Strike out, Note, Stamp (S) · Draw › (pen P, highlighter M, rectangle R…) |
-| Fill & Sign (E76D) | Sign: places your saved signature; **asks** the first time, to make one | Add text (A), Check (K), Cross (X) · Prepare Form |
+| Fill & Sign (E76D) | Sign: places your saved signature; **asks** the first time, to make one | Add text (A), Check (K), Cross (X) · Prepare Form · Flatten… (comments and fields drawn into the pages; 2026-12-05) |
 | Organize (E8B3) | Organize Pages (Ctrl+Shift+O) | Insert (Ctrl+Shift+I), Extract (Ctrl+Shift+E), Split · Combine files, Reduce size |
 | Protect (E72E) | Password: **asks** only for the password (a small window; AES-256, nothing restricted) | Redact (the selection marked at once; with none, the marking tool; Apply asks to confirm), Redact by Pattern, Check Redaction, Sanitize · Sign with certificate (**asks** for the ID) · Remove protection |
 | Scan & OCR (E8C1) | Recognize Text on every scanned page, with Windows' recognizer; already-text pages are skipped | Scan to PDF (**asks** for the scanner), Insert from Scanner · Review Suspect Words |

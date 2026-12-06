@@ -45,6 +45,9 @@ public class CommandBarLayoutTests
         // (docs/design/command-bar.md, "One click"); each has an icon of its own.
         var groups = CommandBarLayout.Bar.OfType<CommandBarLayout.Entry>().Where(e => e.IsGroup).ToList();
         Assert.Equal(["Edit", "Convert", "Comment", "FillSign", "Organize", "Protect", "ScanOcr"], groups.Where(g => g.HasMainJob).Select(g => g.Id));
+        // Flatten ends Fill & Sign, where a filled form is finished (PDF-XChange's Form › Flatten), in a section of its own.
+        Assert.Equal("Flatten", CommandBarLayout.Group("FillSign").Commands[^1].Name);
+        Assert.True(CommandBarLayout.Group("FillSign").Commands[^1].StartsSection);
         Assert.Equal(["EditContent", "ExportWord", "Highlight", "AddSignature", "Organize", "ProtectPassword", "RecognizeText"],
             groups.Where(g => g.HasMainJob).Select(g => g.Main.Name));
         Assert.All(groups.Where(g => g.HasMainJob), g => Assert.True(g.Glyph is { Length: 1 }, g.Id));

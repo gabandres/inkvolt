@@ -7,6 +7,9 @@ here. The voice is `docs/SPANISH-REVIEW.md`'s (informal *tú*, the app's own wor
 
 ## Next
 
+## 1.21.1
+- Acoplar está en la barra de herramientas: Llenar y firmar › Acoplar… integra tus comentarios y campos llenos en las páginas, para enviar el formulario tal como está sin que nadie lo cambie.
+
 ## 1.21.0
 - Llenar un formulario vuelve a ser rápido: hacer clic en un campo que ya tiene un texto largo ya no congela la ventana. La revisión ortográfica ahora adivina el idioma de cada texto (un formulario en español en un Windows en inglés se revisa en español) y revisa solo las palabras que escribes o cambias.
 - Al salir de un campo, su nuevo valor se ve al instante, y cada cambio vuelve a dibujar solo las páginas que tocó, en vez de volver a abrir todo el documento y actualizar todos los paneles.

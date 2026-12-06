@@ -7120,6 +7120,10 @@
     <value>A copy that opens the same for years</value>
     <comment>Line under a command in the bar's menu</comment>
   </data>
+  <data name="Bar_FlattenDesc" xml:space="preserve">
+    <value>Draw comments and fields into the pages for good</value>
+    <comment>Line under a command in the bar's menu</comment>
+  </data>
   <data name="Bar_PrepareFormDesc" xml:space="preserve">
     <value>Add fields that others can fill in</value>
     <comment>Line under a command in the bar's menu</comment>

@@ -6,6 +6,9 @@ WHATS-NEW.md necesita aquí su español (`PdfStringsTests` comprueba que los enc
 
 ## Next
 
+## 1.15.1
+- Acoplar está en la barra de herramientas: Llenar y firmar › Acoplar… integra tus comentarios y campos llenos en las páginas, para enviar el formulario tal como está sin que nadie lo cambie.
+
 ## 1.15.0
 - La revisión ortográfica revisa las palabras que escribes, en el idioma en que las escribes: el español escrito en un formulario con la app en inglés ya no se marca como error, y abrir un campo que ya tiene texto no vuelve a revisar ese texto.
 - Después de cada cambio (un campo llenado, un comentario agregado, deshacer), Inkvolt PDF lee el documento una sola vez, fuera de la ventana, en lugar de una vez por cada lista que muestra, para que los archivos grandes respondan mejor.

@@ -7120,6 +7120,10 @@
     <value>Una copia que se verá igual por años</value>
     <comment>Line under a command in the bar's menu</comment>
   </data>
+  <data name="Bar_FlattenDesc" xml:space="preserve">
+    <value>Integra comentarios y campos en las páginas</value>
+    <comment>Line under a command in the bar's menu</comment>
+  </data>
   <data name="Bar_PrepareFormDesc" xml:space="preserve">
     <value>Agrega campos para que otros los llenen</value>
     <comment>Line under a command in the bar's menu</comment>

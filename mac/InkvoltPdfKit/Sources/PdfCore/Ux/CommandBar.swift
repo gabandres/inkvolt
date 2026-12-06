@@ -117,6 +117,9 @@ public enum CommandBar {
                 Item("ToolCross", loc("Cross"), loc("Put a cross in a box"), "xmark", tool: .cross),
                 Item("PrepareForm", loc("Prepare Form"), loc("Add fields that others can fill in"), "rectangle.and.pencil.and.ellipsis",
                      action: "togglePrepareForm:", startsSection: true),
+                // A filled form finished for sending (PDF-XChange's Form › Flatten): Pages › Flatten…'s sheet.
+                Item("Flatten", loc("Flatten…"), loc("Draw comments and fields into the pages for good"), "square.3.layers.3d.down.right",
+                     action: "flattenDocument:", startsSection: true),
             ]),
             Group(id: "Organize", label: loc("Organize"), symbol: "square.grid.2x2", priority: 70, items: [
                 Item("Organize", loc("Organize Pages"), loc("Move, turn, delete and insert pages"), "square.grid.2x2", action: "toggleOrganizer:"),

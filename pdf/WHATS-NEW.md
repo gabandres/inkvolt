@@ -6,6 +6,9 @@ Each release gets a `## x.y.z` heading before it's packed (`packaging/pack-msix.
 
 ## Next
 
+## 1.21.1
+- Flatten is on the toolbar: Fill & Sign › Flatten… draws your comments and filled-in fields into the pages, so the form can be sent as it is and nobody can change it.
+
 ## 1.21.0
 - Filling in a form is quick again: clicking into a field that already holds a long text no longer freezes the window. Spell check now guesses the language of each text (a Spanish form in an English Windows is checked in Spanish) and checks only the words you type or change.
 - Leaving a field shows its new value at once, and every edit redraws only the pages it changed instead of reopening the whole document and refreshing every pane.
