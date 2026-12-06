@@ -5,6 +5,14 @@ the Mac machines and where the keys are backed up: `mac/docs/NEW-MAC.md`; what t
 
 ## Current state
 
+- **Flatten on the toolbar: Inkvolt PDF for Windows 1.21.1 and PDF for Mac 1.15.1, Published 2026-12-05.** The owner
+  looked for PDF-XChange's Flatten and didn't find it (it was only in Organize › Flatten Comments and Fields… on Windows,
+  Pages › Flatten… on the Mac). Fill & Sign's flyout now ends with Flatten…, in a section of its own (83fe2fcb; the bar
+  holds each command once, so one group). Bench and latency skipped for both: toolbar-only change, 1.21.0's and 1.15.0's
+  RESULTS stand. Windows: Store Published 23:49, GitHub pdf-v1.21.1.0, website 1.21.1. Mac: notarized DMG, appcast,
+  GitHub pdf-mac-v1.15.1, cask, website (its Spanish page's Mac link now in Spanish via `scripts/es/build.py`).
+  - `tools/test.ps1` stopped at an hour once (the PDF test project never reported in Debug after Print's); each project
+    run alone passed (PDF 3717/3717 Release). Watch for it on the next full run.
 - **Inkvolt PDF for Mac 1.15.0 and Inkvolt Print for Mac 1.6.0, the Mac performance pass, 2026-12-04.** PDF for Mac
   (Windows 1.21.0 ported): spell check only on typed text, in its own language (TextLanguage, EditedRanges); PdfCore
   `DocumentViews` reads once per content on the edit's worker; a closed document is freed (WindowHub, 721 -> 232 MB);
