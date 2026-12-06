@@ -6,6 +6,20 @@
     <description>Inkvolt PDF for macOS updates</description>
     <language>en</language>
     <item>
+      <title>Inkvolt PDF 1.15.1</title>
+      <pubDate>Sun, 06 Dec 2026 03:15:56 GMT</pubDate>
+      <sparkle:version>1.15.1</sparkle:version>
+      <sparkle:shortVersionString>1.15.1</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <description sparkle:format="markdown">Flatten is on the toolbar.
+
+- Fill &amp; Sign › Flatten… draws your comments and filled-in fields into the pages, so the form can be sent as it is and nobody can change it (also in Pages › Flatten…).</description>
+      <description sparkle:format="markdown" xml:lang="es">Acoplar está en la barra de herramientas.
+
+- Llenar y firmar › Acoplar… integra tus comentarios y campos llenos en las páginas, para enviar el formulario tal como está sin que nadie lo cambie (también en Páginas › Acoplar…).</description>
+      <enclosure url="https://github.com/gabandres/inkvolt/releases/download/pdf-mac-v1.15.1/Inkvolt-PDF-1.15.1.dmg" length="43324595" type="application/octet-stream" sparkle:edSignature="11r7KWhXYDgOApEX9o8/ddU+nmwSS0PskTqHtZRATtxK8uhN4bl+rpCtFgzaloXBvtikkgGhGPjB9Xgz8yVMBg==" />
+    </item>
+    <item>
       <title>Inkvolt PDF 1.15.0</title>
       <pubDate>Fri, 04 Dec 2026 13:58:22 GMT</pubDate>
       <sparkle:version>1.15.0</sparkle:version>
